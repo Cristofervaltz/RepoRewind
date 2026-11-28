@@ -1,4 +1,5 @@
-import { ChevronRight, Clock, FolderOpen, Github, X } from 'lucide-react';
+import { useState, type DragEvent } from 'react';
+import { ChevronRight, Clock, FolderOpen, Github, Upload, X } from 'lucide-react';
 import type { RecentRepo } from '../types';
 
 interface LandingViewProps {
@@ -15,6 +16,7 @@ interface LandingViewProps {
   onRemoveRecent: (repo: RecentRepo) => void;
   onBrowse: () => void;
   onAnalyzeLocal: () => void;
+  onAnalyzeLocalPath: (path: string) => void;
   onAnalyzeGithub: () => void;
 }
 
@@ -32,11 +34,43 @@ export const LandingView = ({
   onRemoveRecent,
   onBrowse,
   onAnalyzeLocal,
+  onAnalyzeLocalPath,
   onAnalyzeGithub,
 }: LandingViewProps) => {
+  const [isDragging, setIsDragging] = useState(false);
+  const canDropPath = Boolean(window.desktopAPI?.isDesktop);
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!canDropPath) return;
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = () => {
+    if (!canDropPath) return;
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!canDropPath) return;
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    const droppedPath = window.desktopAPI?.getDroppedPath(file) || '';
+    if (droppedPath) {
+      onTabChange('local');
+      onInputPathChange(droppedPath);
+      onAnalyzeLocalPath(droppedPath);
+    }
+  };
+
   return (
     <div
       className="app-container"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -47,14 +81,17 @@ export const LandingView = ({
         overflowY: 'auto',
       }}
     >
-      <h1 className="brand-title" style={{ fontSize: '3rem', marginBottom: '0' }}>
-        RepoRewind
-      </h1>
+      <div className="flex-row" style={{ gap: '14px' }}>
+        <img src="/icon.svg" alt="RepoRewind" width={46} height={46} />
+        <h1 className="brand-title" style={{ fontSize: '2.8rem', marginBottom: '0' }}>
+          RepoRewind
+        </h1>
+      </div>
       <p
         className="text-muted"
-        style={{ fontSize: '1.1rem', maxWidth: '440px', textAlign: 'center', margin: '0 0 8px' }}
+        style={{ fontSize: '1.05rem', maxWidth: '440px', textAlign: 'center', margin: '0 0 8px' }}
       >
-        Explore your Git history in 3D space. Select a repository to begin.
+        Explore Git commit history as an interactive 3D repository graph.
       </p>
 
       <div
@@ -67,6 +104,7 @@ export const LandingView = ({
           maxWidth: '100%',
           overflow: 'hidden',
           gap: 0,
+          borderColor: isDragging ? 'var(--color-primary-500)' : undefined,
         }}
       >
         <div style={{ display: 'flex', borderBottom: '1px solid var(--color-glass-border)' }}>
@@ -146,6 +184,16 @@ export const LandingView = ({
                   <FolderOpen size={20} />
                 </button>
               </div>
+
+              {canDropPath && (
+                <div
+                  className="text-xs text-muted"
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Upload size={13} color="#00ffcc" />
+                  <span>Tip: drop any Git repository folder directly onto this window.</span>
+                </div>
+              )}
 
               {browseError && (
                 <div style={{ fontSize: '0.8rem', color: '#fbbf24', lineHeight: 1.4 }}>

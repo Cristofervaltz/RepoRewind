@@ -1203,6 +1203,7 @@ const App = () => {
           onRemoveRecent={removeRecentRepo}
           onBrowse={handleBrowse}
           onAnalyzeLocal={() => analyzeLocalPath(inputPath)}
+          onAnalyzeLocalPath={(droppedPath) => analyzeLocalPath(droppedPath)}
           onAnalyzeGithub={() => analyzeGithubTarget(githubUrl)}
         />
       ) : (

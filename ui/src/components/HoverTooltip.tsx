@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FileCode, Folder } from 'lucide-react';
+import { FileCode, Folder, MousePointerClick, User } from 'lucide-react';
 import type { GraphNode } from '../types';
 
 interface HoverTooltipProps {
@@ -93,7 +93,7 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
                     ? '[-] Removed / Deleted'
                     : hoverNode.status === 'M'
                       ? '[*] Modified'
-                      : '[→] Renamed'}
+                      : '[R] Renamed'}
               </div>
             )}
 
@@ -118,11 +118,21 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
                   </span>
                 )}
                 {hoverNode.primaryAuthor && (
-                  <span className="badge" style={{ padding: '2px 8px', textTransform: 'none' }}>
-                    👤 {hoverNode.primaryAuthor}
+                  <span
+                    className="badge"
+                    style={{
+                      padding: '2px 8px',
+                      textTransform: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <User size={11} />
+                    {hoverNode.primaryAuthor}
                     {hoverNode.authorCount && hoverNode.authorCount > 1
                       ? ` (+${hoverNode.authorCount - 1})`
-                      : ' (Bus Factor: 1)'}
+                      : ' (Bus factor: 1)'}
                   </span>
                 )}
               </div>
@@ -139,7 +149,7 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
                 gap: '6px',
               }}
             >
-              <span style={{ fontSize: '14px' }}>🖱️</span>
+              <MousePointerClick size={14} color="#00ffcc" style={{ flexShrink: 0 }} />
               <span className="text-xs" style={{ color: '#fff', fontWeight: 500 }}>
                 {hoverNode.id === 'ROOT'
                   ? 'Repository root'

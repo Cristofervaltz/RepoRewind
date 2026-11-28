@@ -60,6 +60,18 @@
   box-sizing: border-box;
 }
 
+::selection {
+  background: rgba(0, 255, 204, 0.28);
+  color: #ffffff;
+}
+
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--color-primary-500);
+  outline-offset: 2px;
+}
+
 body, html {
   margin: 0;
   padding: 0;
@@ -393,6 +405,7 @@ body, html {
   gap: 8px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--color-neutral-200);
   font-weight: 500;
 }
@@ -426,6 +439,7 @@ body, html {
   color: var(--color-neutral-400);
   user-select: none;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .code-line-text {

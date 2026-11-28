@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Info, X } from 'lucide-react';
+import { Info, Keyboard, MousePointerClick, X } from 'lucide-react';
 import type { ColorMode } from '../types';
 
 interface LegendProps {
@@ -59,6 +59,7 @@ export const Legend = ({
                 className="btn-icon"
                 onClick={onHide}
                 style={{ width: '24px', height: '24px' }}
+                aria-label="Hide legend"
               >
                 <X size={14} />
               </button>
@@ -72,7 +73,7 @@ export const Legend = ({
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#fbbf24" />
-                  <span className="text-xs">Modified A → B</span>
+                  <span className="text-xs">Modified A to B</span>
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#f87171" />
@@ -91,7 +92,7 @@ export const Legend = ({
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#b200ff" />
-                  <span className="text-xs">Folder — click to collapse</span>
+                  <span className="text-xs">Folder: click to collapse</span>
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#ff6432" />
@@ -99,7 +100,7 @@ export const Legend = ({
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#00ffcc" />
-                  <span className="text-xs">File — click to view</span>
+                  <span className="text-xs">File: click to view</span>
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#4ade80" />
@@ -133,7 +134,7 @@ export const Legend = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#38bdf8" />
-                  <span className="text-xs">Cold (0–1 edits)</span>
+                  <span className="text-xs">Cold (0-1 edits)</span>
                 </div>
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#2dd4bf" />
@@ -180,12 +181,19 @@ export const Legend = ({
               style={{
                 borderTop: '1px solid rgba(255,255,255,0.08)',
                 paddingTop: '8px',
-                lineHeight: '1.45',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
               }}
             >
-              🖱️ Drag rotate • Scroll zoom
-              <br />
-              ⌨️ Space play • ←/→ step • / search
+              <div className="flex-row" style={{ gap: '6px' }}>
+                <MousePointerClick size={12} color="#00ffcc" style={{ flexShrink: 0 }} />
+                <span>Drag rotate, scroll zoom</span>
+              </div>
+              <div className="flex-row" style={{ gap: '6px' }}>
+                <Keyboard size={12} color="#00ffcc" style={{ flexShrink: 0 }} />
+                <span>Space play, Left/Right step, / search</span>
+              </div>
             </div>
           </motion.div>
         )}

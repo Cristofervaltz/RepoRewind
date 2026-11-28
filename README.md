@@ -1,57 +1,46 @@
 <div align="center">
   <img src="docs/assets/banner_v3.jpg" alt="RepoRewind Banner" width="100%" />
-  
-  <h1>🕰️ RepoRewind</h1>
-  <p><b>Interactive 3D Git History Visualizer & AI Storyteller</b></p>
 
-  [![Build Status](https://img.shields.io/badge/Build-Passing-brightgreen.svg)](#)
+  <h1>RepoRewind</h1>
+  <p><b>Interactive 3D Git History Visualizer &amp; Era Summarizer</b></p>
+
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
   [![TypeScript](https://img.shields.io/badge/TypeScript-5.4-blue.svg)](#)
   [![React](https://img.shields.io/badge/React-18-61DAFB.svg)](#)
 
-  <p>Turn your codebase evolution into a stunning 3D movie with zero configuration.</p>
+  <p>Inspect repository structure, file changes, and contributor hotspots across commit history in 3D.</p>
 </div>
 
 ---
 
-## 🌟 Overview
+## Overview
 
-**RepoRewind** is a next-generation developer tool that transforms dry `git log` histories into breathtaking 3D WebGL visualizations. It instantly spins up a local server and opens a beautiful dark-mode interface where your repository is represented as a living, glowing 3D network graph.
+**RepoRewind** reads `git log` history and renders your repository tree as an interactive 3D WebGL force graph. Scrub through commits to see directories form, files change or rename, and ownership evolve over time.
 
-Instead of reading old pull requests, just scrub the timeline and watch your architecture evolve over time.
+## Features
 
-## ✨ Features
+### 3D Architecture Graph
+- **Stable Force Physics**: Preserves node coordinates across timeline jumps so branches grow and shrink smoothly without layout resets.
+- **Collapsible Folders**: Click any directory node to collapse or expand it with an inline hidden-item counter.
+- **Visual Lenses**: Switch between `Structure`, `Languages`, `Hotspots (Churn)`, and `Authors (Bus Factor)` color modes.
+- **Commit Pulse**: Emits directional link particles and glow pulses toward modified files during timeline playback.
 
-### 🌳 Interactive 3D Architecture Graph
-- **Dynamic Physics Engine**: Watch branches smoothly grow and shrink as you travel through time. 
-- **Folder Collapsing**: Click any purple directory node to neatly collapse it, pulling all child files into a single glowing orange node.
-- **3D Text Labels**: Files and folders clearly display their names floating in 3D space.
-- **Visual Hierarchy**: 
-  - 🟡 **Golden Root**: The core of your repository.
-  - 🟣 **Purple Nodes**: Directories (Click to collapse).
-  - 🟠 **Orange Nodes**: Collapsed directories.
-  - 🔵 **Cyan Nodes**: Source files.
-- **Particle Flows**: Animated directional particles flow through the graph, illustrating dependencies and structure.
+### Timeline & Architecture Compare
+- **Scrubbing & Speeds**: Activity sparkline, clickable branch/tag markers, commit counter, playback speeds (`0.5x` to `5x`), and keyboard shortcuts.
+- **Compare A / B**: Compare the file tree between any two commits or tags directly in 3D (`+Added`, `~Modified`, `-Removed`).
+- **File Inspector & Time-Travel**: Diff and full-file toggle, syntax highlighting, line numbers, clipboard copy, image/SVG previews, and per-file rename-aware commit navigation.
+- **Export**: Download standalone HTML commit snapshots or record WebM 3D timelapses from the canvas.
 
-### 🕰️ 4D Time Scrubbing & Architecture Compare
-- Drag the timeline slider with commit activity sparkline, branch/tag markers, playback speeds (`0.5x`–`5x`), and Commit Pulse animations.
-- **Compare A ↔ B**: Compare architecture between any two commits or tags directly in 3D (`+Added`, `~Modified`, `-Removed`).
-- **Visual Lenses**: Switch color modes between `Structure`, `Languages`, `Hotspots (Churn)`, and `Authors (Bus Factor)`.
-- **File Time-Travel & Inspector**: Syntax-highlighted code/diff viewer, line numbers, image/SVG previews, and per-file commit history navigation.
-- **Export**: Download standalone HTML commit snapshots or record WebM 3D timelapses.
-
-### 🤖 AI Storyteller (WebGPU / Ollama / OpenAI-Compatible)
-- Uses WebGPU and local quantization models directly in your browser tab when supported, or connects to local Ollama / any OpenAI-compatible API.
-- Windows commit context cleanly around the active era and caches summaries per commit hash.
-
-### 🚀 Zero-Config Magic
-- Run one command in any `.git` repository, and the 3D player opens instantly. No API keys, no databases, no complex setup.
+### AI Era Summary
+- Supports in-browser WebGPU inference (`@mlc-ai/web-llm`) with automatic `navigator.gpu` capability probing.
+- Supports local Ollama and OpenAI-compatible API endpoints through the local server.
+- Windows commit context around the active era and caches summaries in `localStorage`.
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
-The fastest way to experience RepoRewind is to run it directly via `npx` (requires Node.js v18+).
+### CLI (`npx`, Node.js 18+)
 
 ```bash
 npx reporewind
@@ -59,23 +48,28 @@ npx reporewind
 npx reporewind /path/to/repo
 ```
 
-*Note: On first run with in-browser WebGPU AI enabled, the browser will download a lightweight 4-bit quantization model into its cache for local inference. If WebGPU is unavailable, switch to Ollama or an OpenAI-compatible API in the AI Lore Generator panel.*
+### Desktop App & Shortcut (Development Checkout)
 
-### Manual Installation (Development)
-
-1. **Clone the repository**
+1. **Clone and install dependencies**
 ```bash
 git clone https://github.com/Cristofervaltz/RepoRewind.git
 cd RepoRewind
-```
-
-2. **Install Dependencies**
-```bash
 npm install
 npm --prefix ui install
 ```
 
-3. **Build & Run**
+2. **Launch as a Desktop App (Electron)**
+```bash
+npm run desktop
+```
+
+3. **Create a Desktop & Start Menu Shortcut**
+```bash
+npm run desktop:shortcut
+```
+On Windows, this generates `RepoRewind.lnk` on your Desktop and Start Menu with the RepoRewind vector icon. You can also drop a repository folder directly onto the Desktop window.
+
+4. **Run CLI locally**
 ```bash
 npm run build
 npm start -- .
@@ -83,28 +77,23 @@ npm start -- .
 
 ---
 
-## 🕹️ Controls
+## Controls
 
-Once the local server starts, RepoRewind automatically opens `http://localhost:3000` (or the next free port) in your default browser.
-
-- **🖱️ Drag / Scroll**: Rotate and zoom the 3D graph.
-- **👆 Click Folders / Files**: Collapse folders (with hidden item badge) or inspect file diffs, full sources, and file history.
-- **⌨️ Shortcuts**: `Space` play/pause • `←` / `→` step commits • `/` or `Ctrl+K` search • `Esc` close or clear.
-- **⏱️ Time-Travel to this Era**: Safely `git checkout` a clean working tree to inspect files on disk, with a one-click return button back to your original branch.
+- **Drag / Scroll**: Rotate and zoom the 3D graph.
+- **Click Folders / Files**: Collapse directories or open diffs, full source files, and per-file history.
+- **Shortcuts**: `Space` play/pause, `Left` / `Right` step commits, `/` or `Ctrl+K` focus search, `Enter` in search fly camera to match, `Esc` close or clear.
+- **Checkout This Commit**: Safely switches a clean working tree (`git status --porcelain`) to a commit in detached HEAD, with a one-click return button to the original branch.
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
-RepoRewind uses a highly modular setup:
-- **CLI Backend (TypeScript/Node.js)**: Parses `.git` logs recursively, calculates the folder/file trees, and serves a lightweight Express API.
-- **3D Frontend (Vite + React)**: Uses `react-force-graph-3d` and `Three.js` for the node visualization, with custom Canvas texture generation for glowing sprites.
-- **Local AI (WebLLM)**: Downloads and executes small, powerful LLMs using WebGPU directly in the browser tab.
+- **Git Analyzer & Server (`src/gitAnalyzer.ts`, `src/server.ts`)**: Streams `git log` via `spawn`, tracks renames and base files, loads refs, serves Express endpoints, and supports `--filter=blob:none` GitHub clones.
+- **CLI Entry (`src/index.ts`)**: Commander CLI with default path argument, automatic port fallback on `EADDRINUSE`, and cross-platform native directory picker.
+- **Desktop Shell (`src/electron/main.ts`, `src/electron/preload.ts`)**: Hardened Electron window (`contextIsolation: true`, `nodeIntegration: false`) with persisted bounds, native file dialog, and drag-and-drop support.
+- **3D Frontend (`ui/src/`)**: React + `react-force-graph-3d` + Three.js with single-pass canvas sprites, shared material pools, and modular UI panels.
 
 ---
 
-## 🤝 Contributing
-Contributions are welcome! Please open an issue or submit a pull request for new visualizers, better timeline caching, or UI improvements.
-
-## 📄 License
-This project is licensed under the MIT License - see the LICENSE file for details.
+## License
+This project is licensed under the MIT License; see the `LICENSE` file for details.

@@ -1,3 +1,5 @@
+import { AlertTriangle } from 'lucide-react';
+
 interface CheckoutModalProps {
   checkoutConfirm: { hash: string; originalRef?: string | null } | null;
   checkoutResult: string | null;
@@ -18,7 +20,17 @@ export const CheckoutModal = ({
       {checkoutConfirm && (
         <div className="modal-overlay">
           <div className="modal-content">
-            <h3>⚠️ Time-Travel Warning</h3>
+            <h3
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              <AlertTriangle size={20} color="#fbbf24" />
+              Checkout Confirmation
+            </h3>
             <p>
               This will execute <code>git checkout {checkoutConfirm.hash.substring(0, 7)}</code> on
               your local machine (detached HEAD).

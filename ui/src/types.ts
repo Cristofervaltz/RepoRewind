@@ -106,3 +106,14 @@ export interface RepoGraphData {
   nodes: GraphNode[];
   links: GraphLink[];
 }
+
+export interface DesktopAPI {
+  isDesktop: boolean;
+  getDroppedPath: (file: File) => string;
+}
+
+declare global {
+  interface Window {
+    desktopAPI?: DesktopAPI;
+  }
+}

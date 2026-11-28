@@ -33,7 +33,7 @@ export function downloadCommitSnapshotHtml(params: {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>RepoRewind Snapshot — ${escapeHtml(repoName)} (${escapeHtml(shortHash)})</title>
+  <title>RepoRewind Snapshot: ${escapeHtml(repoName)} (${escapeHtml(shortHash)})</title>
   <style>
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #07090f; color: #eaeaea; padding: 32px; line-height: 1.6; }
     .card { max-width: 900px; margin: 0 auto 20px; background: #101420; border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 24px; }
@@ -51,7 +51,7 @@ export function downloadCommitSnapshotHtml(params: {
 </head>
 <body>
   <div class="card">
-    <h1>${escapeHtml(repoName)} — Commit Snapshot</h1>
+    <h1>${escapeHtml(repoName)} Snapshot</h1>
     <div class="meta">Commit ${commitIndex + 1} / ${totalCommits} • #${escapeHtml(shortHash)} • ${escapeHtml(commit.author)} • ${escapeHtml(new Date(commit.date).toLocaleString())}</div>
     <pre>${escapeHtml(commit.message)}</pre>
   </div>

@@ -1,4 +1,4 @@
-import { Download, GitCompare, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
+import { Download, GitBranch, GitCompare, History, RefreshCw, RotateCcw, Sparkles, Tag, Zap } from 'lucide-react';
 import type { AiProvider, AiSettings, CheckoutState, Commit, CompareState, GitRef } from '../types';
 
 export interface CompareSummary {
@@ -261,13 +261,16 @@ export const CommitInspector = ({
               key={`${ref.kind}:${ref.name}`}
               className="badge"
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
                 textTransform: 'none',
                 color: ref.kind === 'tag' ? '#ffc832' : '#00ffcc',
                 borderColor:
                   ref.kind === 'tag' ? 'rgba(255, 200, 50, 0.4)' : 'rgba(0, 255, 204, 0.4)',
               }}
             >
-              {ref.kind === 'tag' ? '🏷 ' : '🌿 '}
+              {ref.kind === 'tag' ? <Tag size={11} /> : <GitBranch size={11} />}
               {ref.name}
             </span>
           ))}
@@ -353,7 +356,8 @@ export const CommitInspector = ({
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
         <button className="btn btn-primary" onClick={onCheckout} disabled={isCheckingOut}>
-          ⏱ Time-Travel to this Era
+          <History size={15} />
+          Checkout This Commit
         </button>
 
         {checkoutState?.isDetached && checkoutState.originalRef && (
@@ -392,7 +396,7 @@ export const CommitInspector = ({
       <details>
         <summary>
           <span className="flex-row" style={{ gap: '6px', display: 'inline-flex' }}>
-            <Sparkles size={15} color="#00ffcc" /> AI Lore Generator
+            <Sparkles size={15} color="#00ffcc" /> AI Era Summary
           </span>
         </summary>
         <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -552,8 +556,17 @@ export const CommitInspector = ({
               }}
             >
               {storyFromCache && (
-                <div className="text-xs" style={{ color: 'var(--color-primary-500)', marginBottom: '4px' }}>
-                  ⚡ Loaded from cache
+                <div
+                  className="text-xs"
+                  style={{
+                    color: 'var(--color-primary-500)',
+                    marginBottom: '4px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <Zap size={12} /> Loaded from cache
                 </div>
               )}
               {story}

@@ -18,11 +18,14 @@
   "scripts": {
     "build:cli": "tsc",
     "build:ui": "npm --prefix ui run build",
+    "build:electron": "tsc -p tsconfig.electron.json",
     "build": "npm run build:cli && npm run build:ui",
     "prepublishOnly": "npm run build",
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
     "dev:ui": "npm --prefix ui run dev",
+    "desktop": "npm run build && npm run build:electron && electron dist-electron/main.js",
+    "desktop:shortcut": "npm run build && npm run build:electron && node scripts/generate-icon.mjs && node scripts/create-shortcut.mjs",
     "lint": "npm --prefix ui run lint",
     "test": "vitest run src"
   },
@@ -35,6 +38,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/node": "^20.12.7",
+    "electron": "^45.0.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.4.5",
     "vitest": "^4.1.10"

@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { FastForward, Pause, Play, Rewind } from 'lucide-react';
+import { FastForward, GitBranch, Pause, Play, Rewind, Tag } from 'lucide-react';
 import type { Commit, GitRef, PlaybackSpeed } from '../types';
 
 interface TimelineBarProps {
@@ -28,6 +28,8 @@ export const TimelineBar = ({
   onScrubCommit,
   onTogglePlay,
 }: TimelineBarProps) => {
+  const [hoveredMarkerIdx, setHoveredMarkerIdx] = useState<number | null>(null);
+
   const sparklinePath = useMemo(() => {
     if (commits.length === 0) return '';
     const bins = Math.min(80, commits.length);
@@ -69,9 +71,13 @@ export const TimelineBar = ({
       idx,
       pct: (idx / (commits.length - 1)) * 100,
       hasTag: groupRefs.some((r) => r.kind === 'tag'),
-      label: groupRefs.map((r) => `${r.kind === 'tag' ? '🏷' : '🌿'} ${r.name}`).join(', '),
+      refs: groupRefs,
+      label: groupRefs.map((r) => `[${r.kind}] ${r.name}`).join(', '),
     }));
   }, [commits, refs]);
+
+  const hoveredMarker =
+    hoveredMarkerIdx !== null ? refMarkers.find((m) => m.idx === hoveredMarkerIdx) : null;
 
   return (
     <motion.div
@@ -120,6 +126,43 @@ export const TimelineBar = ({
 
       <div className="slider-container">
         <div className="timeline-track-wrap">
+          {hoveredMarker && (
+            <div
+              className="text-xs"
+              style={{
+                position: 'absolute',
+                bottom: '30px',
+                left: `${hoveredMarker.pct}%`,
+                transform: 'translateX(-50%)',
+                background: 'rgba(10, 12, 18, 0.96)',
+                border: '1px solid var(--color-glass-border)',
+                borderRadius: '6px',
+                padding: '4px 8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                whiteSpace: 'nowrap',
+                zIndex: 5,
+                pointerEvents: 'none',
+              }}
+            >
+              {hoveredMarker.refs.map((r) => (
+                <span
+                  key={`${r.kind}:${r.name}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    color: r.kind === 'tag' ? '#ffc832' : '#00ffcc',
+                  }}
+                >
+                  {r.kind === 'tag' ? <Tag size={11} /> : <GitBranch size={11} />}
+                  {r.name}
+                </span>
+              ))}
+            </div>
+          )}
+
           {sparklinePath && (
             <svg
               className="timeline-sparkline"
@@ -145,7 +188,11 @@ export const TimelineBar = ({
                 left: `${marker.pct}%`,
                 background: marker.hasTag ? '#ffc832' : '#00ffcc',
               }}
-              title={marker.label}
+              aria-label={marker.label}
+              onMouseEnter={() => setHoveredMarkerIdx(marker.idx)}
+              onMouseLeave={() => setHoveredMarkerIdx(null)}
+              onFocus={() => setHoveredMarkerIdx(marker.idx)}
+              onBlur={() => setHoveredMarkerIdx(null)}
               onClick={() => onScrubCommit(marker.idx)}
             />
           ))}

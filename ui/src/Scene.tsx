@@ -78,6 +78,7 @@ interface LabelOptions {
   paddingX?: number;
   paddingY?: number;
   borderRadius?: number;
+  leadingChevron?: boolean;
 }
 
 // Single-pass text sprite to avoid three-spritetext redrawing canvas 8x on creation and on every color change
@@ -90,6 +91,7 @@ const createLabelSprite = ({
   paddingX = 12,
   paddingY = 6,
   borderRadius = 8,
+  leadingChevron = false,
 }: LabelOptions): THREE.Sprite => {
   const fontSize = 36;
   const safeText = text || ' ';
@@ -98,8 +100,10 @@ const createLabelSprite = ({
   const ctx = canvas.getContext('2d')!;
   ctx.font = font;
 
+  const chevronWidth = leadingChevron ? 22 : 0;
+  const chevronGap = leadingChevron ? 8 : 0;
   const textWidth = Math.ceil(ctx.measureText(safeText).width);
-  const width = Math.max(2, textWidth + paddingX * 2);
+  const width = Math.max(2, textWidth + paddingX * 2 + chevronWidth + chevronGap);
   const height = Math.max(2, fontSize + paddingY * 2);
 
   canvas.width = width;
@@ -124,9 +128,23 @@ const createLabelSprite = ({
   }
 
   ctx.fillStyle = color;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(safeText, width / 2, height / 2 + 1);
+  if (leadingChevron) {
+    const cx = paddingX + 4;
+    const cy = height / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 10);
+    ctx.lineTo(cx + 15, cy);
+    ctx.lineTo(cx, cy + 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(safeText, paddingX + chevronWidth + chevronGap, height / 2 + 1);
+  } else {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(safeText, width / 2, height / 2 + 1);
+  }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -185,8 +203,8 @@ const resolveNodeVisual = (node: GraphNode, colorMode: ColorMode) => {
     isCollapsed && node.hiddenCount ? `${node.name} (${node.hiddenCount})` : node.name;
   const hintText = isCollapsed
     ? node.hiddenCount
-      ? `▶ ${node.hiddenCount} hidden`
-      : '▶ collapsed'
+      ? `${node.hiddenCount} hidden`
+      : 'collapsed'
     : '';
 
   return { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText };
@@ -268,6 +286,7 @@ export const Scene: React.FC<SceneProps> = ({
         backgroundColor: 'rgba(0,0,0,0.55)',
         paddingX: 8,
         paddingY: 4,
+        leadingChevron: true,
       });
       hint.name = 'hint';
       hint.position.set(0, -(glowSize / 2 + 7), 0);
@@ -340,6 +359,7 @@ export const Scene: React.FC<SceneProps> = ({
           backgroundColor: 'rgba(0,0,0,0.55)',
           paddingX: 8,
           paddingY: 4,
+          leadingChevron: true,
         });
         newHint.name = 'hint';
         newHint.position.set(0, -(glowSize / 2 + 7), 0);
