@@ -17,11 +17,11 @@
   --color-primary-600: #00d9ac;
 
   /* Glass Surface Tokens */
-  --color-glass-border: rgba(255, 255, 255, 0.12);
+  --color-glass-border: rgba(255, 255, 255, 0.1);
   --shadow-glass:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 16px 48px rgba(0, 0, 0, 0.8),
-    0 0 0 1px rgba(0, 255, 204, 0.06);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 40px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(0, 255, 204, 0.04);
 
   /* Typography: Local & System Fallbacks (zero external font blocking) */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
@@ -32,8 +32,8 @@
   --text-sm: 0.8125rem;
   --text-base: 0.9375rem;
   --text-lg: 1.125rem;
-  --text-h1: 1.35rem;
-  --text-h2: 1.08rem;
+  --text-h1: 1.25rem;
+  --text-h2: 1.02rem;
 
   /* Spacing: 8pt Grid System */
   --space-0: 0;
@@ -42,12 +42,13 @@
   --space-3: 24px;
   --space-4: 32px;
   --space-5: 40px;
+  --hud-edge: 16px;
 
   /* Borders & Radii */
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
   --radius-full: 9999px;
 }
 
@@ -118,16 +119,16 @@ body, html {
    ========================================================================== */
 
 .glass-panel {
-  background: linear-gradient(135deg, rgba(16, 18, 26, 0.78) 0%, rgba(10, 12, 18, 0.68) 100%);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
+  background: linear-gradient(135deg, rgba(13, 16, 24, 0.84) 0%, rgba(8, 10, 16, 0.76) 100%);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
   border: 1px solid var(--color-glass-border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-glass);
-  padding: var(--space-3);
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 10px;
 }
 
 /* Typography */
@@ -222,27 +223,33 @@ body, html {
   align-items: center;
   justify-content: center;
   background: transparent;
-  color: var(--color-neutral-100);
-  width: 36px;
-  height: 36px;
+  color: var(--color-neutral-200);
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
 }
 
 .btn-icon:hover {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.12);
   color: var(--color-neutral-0);
-  transform: scale(1.05);
 }
 
 .btn-icon.active {
   background: var(--color-neutral-0);
-  color: #000;
-  box-shadow: 0 0 15px rgba(255, 255, 255, 0.3);
+  color: #050505;
+  box-shadow: 0 2px 12px rgba(255, 255, 255, 0.25);
+}
+
+.hud-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.11);
+  flex-shrink: 0;
 }
 
 /* Pill / Segmented Buttons */
@@ -250,10 +257,10 @@ body, html {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--color-glass-border);
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-full);
-  padding: 3px;
+  padding: 2px;
 }
 
 .pill-btn {
@@ -263,24 +270,26 @@ body, html {
   font-family: var(--font-sans);
   font-size: 0.72rem;
   font-weight: 600;
-  padding: 4px 10px;
+  height: 26px;
+  padding: 0 9px;
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
 }
 
 .pill-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
   color: var(--color-neutral-0);
 }
 
 .pill-btn.active {
-  background: rgba(0, 255, 204, 0.18);
+  background: rgba(0, 255, 204, 0.16);
   color: var(--color-primary-500);
-  box-shadow: inset 0 0 0 1px rgba(0, 255, 204, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(0, 255, 204, 0.34);
 }
 
 .pill-btn:disabled {
@@ -306,44 +315,44 @@ body, html {
 /* Top Control Bar (centered in open canvas corridor between sidebar & legend) */
 .panel-top-hud {
   position: absolute;
-  top: var(--space-3);
-  left: 386px;
-  right: 254px;
+  top: var(--hud-edge);
+  left: 376px;
+  right: 244px;
   margin: 0 auto;
   width: fit-content;
   z-index: 12;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
+  gap: 6px;
+  padding: 4px 7px;
   border-radius: var(--radius-full);
   flex-wrap: wrap;
   justify-content: center;
-  max-width: calc(100vw - 650px);
+  max-width: calc(100vw - 636px);
 }
 
 .panel-top-hud .pill-btn {
-  padding: 4px 8px;
+  padding: 0 8px;
 }
 
 .panel-top-hud.sidebar-collapsed {
-  left: 140px;
-  right: 264px;
-  max-width: calc(100vw - 416px);
+  left: 132px;
+  right: 244px;
+  max-width: calc(100vw - 388px);
 }
 
 .panel-top-hud.sidebar-wide {
-  left: 536px;
-  right: 264px;
-  max-width: calc(100vw - 812px);
+  left: 508px;
+  right: 244px;
+  max-width: calc(100vw - 764px);
 }
 
 /* Timeline Slider & Sparkline */
 .slider-container {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   flex-grow: 1;
   min-width: 0;
   padding: 0 var(--space-1);
@@ -352,7 +361,7 @@ body, html {
 .timeline-track-wrap {
   position: relative;
   width: 100%;
-  padding-top: 22px;
+  padding-top: 16px;
 }
 
 .timeline-sparkline {
@@ -360,14 +369,14 @@ body, html {
   top: 0;
   left: 0;
   width: 100%;
-  height: 22px;
+  height: 16px;
   pointer-events: none;
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
 .timeline-ref-marker {
   position: absolute;
-  top: 16px;
+  top: 10px;
   transform: translateX(-50%);
   width: 8px;
   height: 8px;
@@ -389,23 +398,23 @@ body, html {
   position: relative;
   z-index: 1;
   width: 100%;
-  height: 6px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 5px;
+  background: rgba(255, 255, 255, 0.11);
   border-radius: var(--radius-full);
   outline: none;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 .timeline-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   border-radius: var(--radius-full);
   background: var(--color-primary-500);
   cursor: pointer;
-  box-shadow: 0 0 15px var(--color-primary-500);
-  transition: transform 0.18s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.18s;
-  border: 2px solid #000;
+  box-shadow: 0 0 12px rgba(0, 255, 204, 0.7);
+  transition: transform 0.16s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.16s;
+  border: 2px solid #050505;
 }
 
 .timeline-slider::-webkit-slider-thumb:hover {
@@ -554,73 +563,75 @@ summary:hover {
 /* Absolute Panels */
 .panel-left {
   position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
-  width: 356px;
+  top: var(--hud-edge);
+  left: var(--hud-edge);
+  width: 344px;
   max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 150px);
+  max-height: calc(100vh - 108px);
   z-index: 15;
   overflow-y: auto;
 }
 
 .panel-left.wide {
-  width: min(500px, calc(100vw - 32px));
+  width: min(492px, calc(100vw - 32px));
 }
 
 .panel-legend {
   position: absolute;
-  top: var(--space-3);
-  right: var(--space-3);
+  top: var(--hud-edge);
+  right: var(--hud-edge);
   z-index: 12;
-  padding: 12px 15px;
-  width: 224px;
-  gap: 8px;
+  padding: 11px 13px;
+  width: 214px;
+  gap: 6px;
 }
 
 .panel-bottom-wrap {
   position: absolute;
-  bottom: var(--space-3);
-  left: 0;
-  right: 0;
+  bottom: var(--hud-edge);
+  left: var(--hud-edge);
+  right: 408px;
   z-index: 15;
   display: flex;
   justify-content: center;
-  padding: 0 16px;
+  padding: 0;
   pointer-events: none;
 }
 
 .panel-bottom {
-  width: min(920px, 100%);
+  width: min(820px, 100%);
   pointer-events: auto;
   flex-direction: row;
-  padding: 14px 20px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
 }
 
 /* Viewport Bottom-Right Controls & Studio Popover */
 .viewport-toolbar {
   position: absolute;
-  right: var(--space-3);
-  bottom: 132px;
+  right: var(--hud-edge);
+  bottom: var(--hud-edge);
   z-index: 16;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 4px;
+  padding: 5px 7px;
   border-radius: var(--radius-full);
 }
 
 .studio-popover {
   position: absolute;
-  right: var(--space-3);
-  bottom: 184px;
-  width: 300px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 208px);
+  right: var(--hud-edge);
+  bottom: 70px;
+  width: 288px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 104px);
   overflow-y: auto;
   z-index: 20;
-  padding: 14px 16px;
-  gap: 10px;
+  padding: 12px 14px;
+  gap: 9px;
 }
 
 .studio-slider {
@@ -766,6 +777,26 @@ summary:hover {
   justify-content: center;
 }
 
+/* Center timeline bar horizontally on wide monitors while keeping bottom-right toolbar anchored */
+@media (min-width: 1640px) {
+  .panel-bottom-wrap {
+    left: 0;
+    right: 0;
+    padding: 0 16px;
+  }
+
+  .panel-bottom {
+    width: min(820px, calc(100vw - 820px));
+  }
+}
+
+/* Yield Legend to Studio/Help on very short screens so right-side panels never collide */
+@media (max-height: 700px) {
+  .app-container.popover-open .panel-legend {
+    display: none;
+  }
+}
+
 /* Responsive layouts for narrower viewports */
 @media (max-width: 1200px) {
   .panel-top-hud,
@@ -774,13 +805,18 @@ summary:hover {
     top: auto;
     left: 16px;
     right: 16px;
-    bottom: 124px;
+    bottom: 142px;
     max-width: calc(100vw - 32px);
   }
 
+  .panel-bottom-wrap {
+    left: 16px;
+    right: 16px;
+  }
+
   .panel-left {
-    width: min(332px, calc(100vw - 32px));
-    max-height: calc(100vh - 200px);
+    width: min(320px, calc(100vw - 32px));
+    max-height: calc(100vh - 208px);
   }
 
   .panel-left.wide {
@@ -789,15 +825,15 @@ summary:hover {
 
   .panel-legend {
     width: 205px;
-    padding: 12px 14px;
+    padding: 10px 12px;
   }
 
   .viewport-toolbar {
-    bottom: 184px;
+    bottom: 92px;
   }
 
   .studio-popover {
-    bottom: 236px;
+    bottom: 140px;
   }
 }
 
@@ -808,7 +844,7 @@ summary:hover {
     left: 12px;
     width: calc(100vw - 24px);
     max-height: 44vh;
-    padding: 16px;
+    padding: 14px;
   }
 
   .panel-legend {
@@ -820,7 +856,7 @@ summary:hover {
   }
 
   .panel-top-hud {
-    bottom: 126px;
+    bottom: 124px;
     left: 12px;
     right: 12px;
     max-width: none;
@@ -829,13 +865,14 @@ summary:hover {
 
   .panel-bottom-wrap {
     bottom: 12px;
-    padding: 0 12px;
+    left: 12px;
+    right: 12px;
   }
 
   .panel-bottom {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
-    padding: 12px 14px;
+    gap: 8px;
+    padding: 10px 12px;
   }
 }

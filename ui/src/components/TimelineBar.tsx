@@ -87,37 +87,40 @@ export const TimelineBar = ({
         transition={{ duration: 0.2 }}
         className="glass-panel panel-bottom flex-row"
       >
-      <div className="flex-row" style={{ gap: '8px', flexShrink: 0 }}>
+      <div className="flex-row" style={{ gap: '6px', flexShrink: 0 }}>
         <button
           className="btn-icon"
           onClick={() => onJumpToCommit(0)}
           title="Jump to first commit"
+          style={{ width: '28px', height: '28px' }}
         >
-          <Rewind size={18} />
+          <Rewind size={15} />
         </button>
         <button
           className="btn-icon active"
           onClick={onTogglePlay}
           title="Play / Pause (Space)"
+          style={{ width: '32px', height: '32px' }}
         >
-          {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+          {isPlaying ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <button
           className="btn-icon"
           onClick={() => onJumpToCommit(Math.max(0, commits.length - 1))}
           title="Jump to latest commit"
+          style={{ width: '28px', height: '28px' }}
         >
-          <FastForward size={18} />
+          <FastForward size={15} />
         </button>
 
-        <div className="pill-group">
+        <div className="pill-group" style={{ marginLeft: '2px' }}>
           {SPEEDS.map((spd) => (
             <button
               key={spd}
               type="button"
               className={`pill-btn ${playbackSpeed === spd ? 'active' : ''}`}
               onClick={() => onChangeSpeed(spd)}
-              style={{ padding: '3px 7px' }}
+              style={{ height: '24px', padding: '0 6px' }}
             >
               {spd}x
             </button>

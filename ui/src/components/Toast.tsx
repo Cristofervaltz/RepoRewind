@@ -19,7 +19,7 @@ export const ToastContainer = ({ toasts, onDismiss }: ToastProps) => {
     <div
       style={{
         position: 'fixed',
-        top: '80px',
+        top: '62px',
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 10000,

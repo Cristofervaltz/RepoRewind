@@ -44,7 +44,7 @@ export const TopHudBar = ({
   return (
     <div className={`glass-panel panel-top-hud ${layoutClass}`.trim()}>
       <div className="flex-row" style={{ gap: '6px' }}>
-        <Palette size={14} color="#00ffcc" />
+        <Palette size={13} color="#00ffcc" style={{ marginLeft: '2px' }} />
         <div className="pill-group">
           {MODES.map((m) => (
             <button
@@ -59,56 +59,58 @@ export const TopHudBar = ({
         </div>
       </div>
 
-      <button
-        type="button"
-        className={`pill-btn ${labelMode !== 'none' ? 'active' : ''}`}
-        onClick={onCycleLabelMode}
-        title={`${LABEL_MODE_TITLES[labelMode]} (click to cycle)`}
-        style={{ border: '1px solid var(--color-glass-border)', padding: '5px 10px' }}
-      >
-        <Tags size={13} />
-        {labelMode === 'auto' ? 'Labels: Auto' : labelMode === 'none' ? 'Labels: Off' : 'Labels: All'}
-      </button>
+      <div className="hud-divider" />
 
-      <button
-        type="button"
-        className={`pill-btn ${commitPulse ? 'active' : ''}`}
-        onClick={onTogglePulse}
-        title="Pulse changed files and links when stepping commits"
-        style={{ border: '1px solid var(--color-glass-border)', padding: '5px 10px' }}
-      >
-        <Activity size={13} />
-        Pulse
-      </button>
+      <div className="pill-group">
+        <button
+          type="button"
+          className={`pill-btn ${labelMode !== 'none' ? 'active' : ''}`}
+          onClick={onCycleLabelMode}
+          title={`${LABEL_MODE_TITLES[labelMode]} (click to cycle)`}
+        >
+          <Tags size={12} />
+          {labelMode === 'auto' ? 'Labels: Auto' : labelMode === 'none' ? 'Labels: Off' : 'Labels: All'}
+        </button>
 
-      <button
-        type="button"
-        className={`pill-btn ${compareEnabled ? 'active' : ''}`}
-        onClick={onToggleCompare}
-        title="Compare architecture between two commits"
-        style={{ border: '1px solid var(--color-glass-border)', padding: '5px 10px' }}
-      >
-        <GitCompare size={13} />
-        Compare
-      </button>
+        <button
+          type="button"
+          className={`pill-btn ${commitPulse ? 'active' : ''}`}
+          onClick={onTogglePulse}
+          title="Pulse changed files and links when stepping commits"
+        >
+          <Activity size={12} />
+          Pulse
+        </button>
+      </div>
 
-      <button
-        type="button"
-        className="pill-btn"
-        onClick={onToggleRecord}
-        title={isRecording ? 'Stop WebM recording and download' : 'Record 3D canvas as WebM timelapse'}
-        style={{
-          border: isRecording
-            ? '1px solid rgba(248, 113, 113, 0.7)'
-            : '1px solid var(--color-glass-border)',
-          background: isRecording ? 'rgba(248, 113, 113, 0.2)' : 'transparent',
-          color: isRecording ? '#fca5a5' : 'var(--color-neutral-200)',
-          padding: '5px 10px',
-        }}
-      >
-        {isRecording ? <Square size={12} fill="#f87171" /> : <Video size={13} />}
-        {isRecording ? 'Stop REC' : 'REC WebM'}
-      </button>
+      <div className="hud-divider" />
+
+      <div className="pill-group">
+        <button
+          type="button"
+          className={`pill-btn ${compareEnabled ? 'active' : ''}`}
+          onClick={onToggleCompare}
+          title="Compare architecture between two commits"
+        >
+          <GitCompare size={12} />
+          Compare
+        </button>
+
+        <button
+          type="button"
+          className="pill-btn"
+          onClick={onToggleRecord}
+          title={isRecording ? 'Stop WebM recording and download' : 'Record 3D canvas as WebM timelapse'}
+          style={{
+            background: isRecording ? 'rgba(248, 113, 113, 0.2)' : undefined,
+            color: isRecording ? '#fca5a5' : undefined,
+            boxShadow: isRecording ? 'inset 0 0 0 1px rgba(248, 113, 113, 0.55)' : undefined,
+          }}
+        >
+          {isRecording ? <Square size={11} fill="#f87171" /> : <Video size={12} />}
+          {isRecording ? 'Stop REC' : 'REC WebM'}
+        </button>
+      </div>
     </div>
   );
 };

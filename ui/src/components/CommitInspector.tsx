@@ -253,24 +253,35 @@ export const CommitInspector = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div className="flex-between" style={{ flexWrap: 'wrap' }}>
+      <div className="flex-between" style={{ flexWrap: 'wrap', gap: '6px' }}>
         <div className="flex-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
-          <div className="badge">{new Date(commit.date).toLocaleDateString()}</div>
+          <span
+            className="text-xs text-mono"
+            style={{ color: 'var(--color-neutral-300)', fontWeight: 500 }}
+          >
+            {new Date(commit.date).toLocaleDateString()}
+          </span>
           {matchingRefs.map((ref) => (
             <span
               key={`${ref.kind}:${ref.name}`}
-              className="badge"
+              className="text-xs"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '4px',
-                textTransform: 'none',
+                padding: '2px 8px',
+                borderRadius: 'var(--radius-full)',
+                background:
+                  ref.kind === 'tag' ? 'rgba(255, 200, 50, 0.1)' : 'rgba(0, 255, 204, 0.1)',
+                border:
+                  ref.kind === 'tag'
+                    ? '1px solid rgba(255, 200, 50, 0.35)'
+                    : '1px solid rgba(0, 255, 204, 0.35)',
                 color: ref.kind === 'tag' ? '#ffc832' : '#00ffcc',
-                borderColor:
-                  ref.kind === 'tag' ? 'rgba(255, 200, 50, 0.4)' : 'rgba(0, 255, 204, 0.4)',
+                fontWeight: 600,
               }}
             >
-              {ref.kind === 'tag' ? <Tag size={11} /> : <GitBranch size={11} />}
+              {ref.kind === 'tag' ? <Tag size={10} /> : <GitBranch size={10} />}
               {ref.name}
             </span>
           ))}
@@ -280,9 +291,12 @@ export const CommitInspector = ({
           className="pill-btn"
           onClick={onExportSnapshot}
           title="Download standalone HTML snapshot of this commit"
-          style={{ border: '1px solid var(--color-glass-border)' }}
+          style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.1)',
+          }}
         >
-          <Download size={13} /> Snapshot
+          <Download size={12} /> Snapshot
         </button>
       </div>
 

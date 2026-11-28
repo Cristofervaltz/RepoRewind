@@ -43,68 +43,78 @@ export const ViewportToolbar = ({
 }: ViewportToolbarProps) => {
   return (
     <div className="glass-panel viewport-toolbar">
-      <button
-        type="button"
-        className="btn-icon"
-        onClick={onZoomIn}
-        title="Zoom in"
-        style={{ width: '30px', height: '30px' }}
-      >
-        <ZoomIn size={15} />
-      </button>
-      <button
-        type="button"
-        className="btn-icon"
-        onClick={onZoomOut}
-        title="Zoom out"
-        style={{ width: '30px', height: '30px' }}
-      >
-        <ZoomOut size={15} />
-      </button>
-      <button
-        type="button"
-        className="btn-icon"
-        onClick={onFitCamera}
-        title="Fit repository in view (F)"
-        style={{ width: '30px', height: '30px' }}
-      >
-        <Maximize2 size={15} />
-      </button>
-
-      <div style={{ width: '1px', height: '18px', background: 'var(--color-glass-border)' }} />
-
-      <button
-        type="button"
-        className={`pill-btn ${pinOnDrag ? 'active' : ''}`}
-        onClick={onTogglePinOnDrag}
-        title="When active, dragging any node pins it in place"
-      >
-        <Pin size={12} />
-        {pinOnDrag ? 'Pin Drag: On' : 'Pin Drag: Off'}
-      </button>
-
-      {pinnedCount > 0 && (
+      <div className="flex-row" style={{ gap: '2px' }}>
         <button
           type="button"
-          className="pill-btn"
-          onClick={onUnpinAll}
-          title={`Unpin all ${pinnedCount} anchored nodes`}
-          style={{ color: '#fbbf24' }}
+          className="btn-icon"
+          onClick={onZoomIn}
+          title="Zoom in"
+          style={{ width: '26px', height: '26px' }}
         >
-          <PinOff size={12} />
-          {pinnedCount}
+          <ZoomIn size={14} />
         </button>
-      )}
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={onZoomOut}
+          title="Zoom out"
+          style={{ width: '26px', height: '26px' }}
+        >
+          <ZoomOut size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={onFitCamera}
+          title="Fit repository in view (F)"
+          style={{ width: '26px', height: '26px' }}
+        >
+          <Maximize2 size={14} />
+        </button>
+      </div>
 
-      <button
-        type="button"
-        className={`pill-btn ${freezePhysics ? 'active' : ''}`}
-        onClick={onToggleFreeze}
-        title={freezePhysics ? 'Resume layout physics' : 'Freeze all nodes in current positions'}
-      >
-        {freezePhysics ? <Lock size={12} /> : <Unlock size={12} />}
-        {freezePhysics ? 'Frozen' : 'Live'}
-      </button>
+      <div className="hud-divider" />
+
+      <div className="pill-group">
+        <button
+          type="button"
+          className={`pill-btn ${pinOnDrag ? 'active' : ''}`}
+          onClick={onTogglePinOnDrag}
+          title={
+            pinOnDrag
+              ? 'Pin Drag is active — dragging any node pins it in place (click to disable)'
+              : 'Pin Drag is off — click to auto-pin nodes on drag'
+          }
+        >
+          <Pin size={12} />
+          Pin Drag
+        </button>
+
+        {pinnedCount > 0 && (
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={onUnpinAll}
+            title={`Unpin all ${pinnedCount} anchored nodes`}
+            style={{ color: '#fbbf24' }}
+          >
+            <PinOff size={12} />
+            {pinnedCount}
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`pill-btn ${freezePhysics ? 'active' : ''}`}
+          onClick={onToggleFreeze}
+          title={freezePhysics ? 'Resume layout physics' : 'Freeze all nodes in current positions'}
+        >
+          {freezePhysics ? <Lock size={12} /> : <Unlock size={12} />}
+          {freezePhysics ? 'Frozen' : 'Live'}
+        </button>
+      </div>
+
+      <div className="hud-divider" />
 
       <button
         type="button"
@@ -121,9 +131,9 @@ export const ViewportToolbar = ({
         className={`btn-icon ${isHelpOpen ? 'active' : ''}`}
         onClick={onToggleHelp}
         title="Controls and shortcuts"
-        style={{ width: '28px', height: '28px' }}
+        style={{ width: '26px', height: '26px' }}
       >
-        <HelpCircle size={15} />
+        <HelpCircle size={14} />
       </button>
     </div>
   );

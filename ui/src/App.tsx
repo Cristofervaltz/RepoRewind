@@ -1518,7 +1518,10 @@ const App = () => {
           onAnalyzeGithub={() => analyzeGithubTarget(githubUrl)}
         />
       ) : (
-        <div className="app-container" ref={appContainerRef}>
+        <div
+          className={`app-container ${isStudioOpen || isHelpOpen ? 'popover-open' : ''}`.trim()}
+          ref={appContainerRef}
+        >
           <ErrorBoundary>
             <Scene
               data={graphData}
@@ -1575,15 +1578,11 @@ const App = () => {
           <HoverTooltip tooltipRef={tooltipRef} hoverNode={hoverNode} />
 
           <Legend
-            showLegend={showLegend && !isStudioOpen && !isHelpOpen}
+            showLegend={showLegend}
             colorMode={colorMode}
             compareEnabled={compareState.enabled}
             topAuthors={repoMetrics.topAuthors}
-            onShow={() => {
-              setShowLegend(true);
-              setIsStudioOpen(false);
-              setIsHelpOpen(false);
-            }}
+            onShow={() => setShowLegend(true)}
             onHide={() => setShowLegend(false)}
           />
 
@@ -1663,24 +1662,24 @@ const App = () => {
               className={`glass-panel panel-left ${selectedFile ? 'wide' : ''}`}
             >
               <div className="flex-between">
-                <h1 className="brand-title" style={{ fontSize: '1.15rem', marginBottom: 0 }}>
+                <h1 className="brand-title" style={{ fontSize: '1.1rem', marginBottom: 0 }}>
                   RepoRewind
                 </h1>
-                <div className="flex-row" style={{ gap: '4px' }}>
+                <div className="pill-group">
                   <button
                     type="button"
                     className="btn-icon"
-                    style={{ width: '32px', height: '32px' }}
+                    style={{ width: '26px', height: '26px' }}
                     onClick={() => setIsSidebarOpen(false)}
                     title="Collapse inspector panel for full 3D canvas"
                     aria-label="Collapse inspector panel"
                   >
-                    <PanelLeftClose size={16} />
+                    <PanelLeftClose size={14} />
                   </button>
                   <button
                     type="button"
                     className="btn-icon"
-                    style={{ width: '32px', height: '32px' }}
+                    style={{ width: '26px', height: '26px' }}
                     onClick={() => {
                       setIsPlaying(false);
                       setIsAnalyzed(false);
@@ -1688,17 +1687,17 @@ const App = () => {
                     title="Select a different repository"
                     aria-label="Select a different repository"
                   >
-                    <FolderOpen size={16} />
+                    <FolderOpen size={14} />
                   </button>
                 </div>
               </div>
 
               <div style={{ position: 'relative' }}>
                 <Search
-                  size={15}
+                  size={14}
                   style={{
                     position: 'absolute',
-                    left: '12px',
+                    left: '10px',
                     top: '50%',
                     transform: 'translateY(-50%)',
                     color: 'var(--color-neutral-300)',
@@ -1724,14 +1723,14 @@ const App = () => {
                   }}
                   style={{
                     width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--color-glass-border)',
-                    padding: '9px 70px 9px 34px',
+                    background: 'rgba(0, 0, 0, 0.34)',
+                    border: '1px solid rgba(255, 255, 255, 0.09)',
+                    padding: '7px 62px 7px 30px',
                     borderRadius: 'var(--radius-md)',
                     color: 'var(--color-neutral-0)',
                     outline: 'none',
-                    boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.5)',
-                    fontSize: '0.84rem',
+                    boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.45)',
+                    fontSize: '0.8rem',
                   }}
                 />
                 {searchQuery && (
@@ -1895,15 +1894,18 @@ const App = () => {
               title="Open commit & file inspector"
               style={{
                 position: 'absolute',
-                top: 'var(--space-3)',
-                left: 'var(--space-3)',
+                top: 'var(--hud-edge)',
+                left: 'var(--hud-edge)',
                 zIndex: 16,
-                padding: '8px 14px',
+                padding: '0 12px',
+                height: '36px',
                 borderRadius: 'var(--radius-full)',
-                fontSize: '0.8rem',
+                fontSize: '0.76rem',
+                flexDirection: 'row',
+                alignItems: 'center',
               }}
             >
-              <PanelLeftOpen size={15} color="#00ffcc" />
+              <PanelLeftOpen size={14} color="#00ffcc" />
               <span>Inspector</span>
             </button>
           )}

@@ -14,11 +14,11 @@ interface LegendProps {
 const Dot = ({ color }: { color: string }) => (
   <div
     style={{
-      width: '11px',
-      height: '11px',
+      width: '8px',
+      height: '8px',
       borderRadius: '50%',
       background: color,
-      boxShadow: `0 0 8px ${color}`,
+      boxShadow: `0 0 6px ${color}`,
       flexShrink: 0,
     }}
   />
@@ -109,15 +109,14 @@ export const Legend = ({
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <div
                     style={{
-                      width: '10px',
-                      height: '10px',
-                      transform: 'rotate(45deg)',
-                      border: '1.5px solid #ffe082',
+                      width: '9px',
+                      height: '9px',
+                      borderRadius: '50%',
+                      border: '1.5px dashed #ffd666',
                       flexShrink: 0,
-                      marginLeft: '0.5px',
                     }}
                   />
-                  <span className="text-xs">Pinned node position</span>
+                  <span className="text-xs">Pinned node</span>
                 </div>
               </div>
             ) : colorMode === 'languages' ? (
@@ -193,19 +192,20 @@ export const Legend = ({
               className="text-xs text-muted"
               style={{
                 borderTop: '1px solid rgba(255,255,255,0.08)',
-                paddingTop: '8px',
+                paddingTop: '7px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '4px',
+                gap: '3px',
+                fontSize: '0.7rem',
               }}
             >
               <div className="flex-row" style={{ gap: '6px' }}>
-                <MousePointerClick size={12} color="#00ffcc" style={{ flexShrink: 0 }} />
-                <span>Drag rotate, scroll zoom</span>
+                <MousePointerClick size={11} color="#00ffcc" style={{ flexShrink: 0 }} />
+                <span>Orbit, pan, drag-to-pin</span>
               </div>
               <div className="flex-row" style={{ gap: '6px' }}>
-                <Keyboard size={12} color="#00ffcc" style={{ flexShrink: 0 }} />
-                <span>Space play, Left/Right step, / search</span>
+                <Keyboard size={11} color="#00ffcc" style={{ flexShrink: 0 }} />
+                <span>Space, Left/Right, F, /</span>
               </div>
             </div>
           </motion.div>
@@ -218,15 +218,15 @@ export const Legend = ({
           onClick={onShow}
           style={{
             position: 'absolute',
-            top: 'var(--space-3)',
-            right: 'var(--space-3)',
+            top: 'var(--hud-edge)',
+            right: 'var(--hud-edge)',
             zIndex: 12,
-            background: 'rgba(255,255,255,0.06)',
+            background: 'rgba(13, 16, 24, 0.78)',
             border: '1px solid var(--color-glass-border)',
           }}
           title="Show legend"
         >
-          <Info size={18} />
+          <Info size={16} />
         </button>
       )}
     </>
