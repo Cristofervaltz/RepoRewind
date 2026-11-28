@@ -1,12 +1,28 @@
 import { useRef, useCallback, useEffect } from 'react';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
 import * as THREE from 'three';
-import type { GraphLink, GraphNode, GraphNodeData, GraphLinkData, RepoGraphData } from './types';
+import type {
+  ColorMode,
+  GraphLink,
+  GraphLinkData,
+  GraphNode,
+  GraphNodeData,
+  RepoGraphData,
+} from './types';
 import { disposeThreeObject } from './utils/three';
+
+interface FocusRequest {
+  nodeId: string;
+  seq: number;
+}
 
 interface SceneProps {
   data: RepoGraphData;
   repoKey: string;
+  colorMode: ColorMode;
+  commitPulse: boolean;
+  pulseSeq: number;
+  focusRequest: FocusRequest | null;
   hasSearchQuery?: boolean;
   selectedFile?: string | null;
   hoveredNodeId?: string | null;
@@ -14,20 +30,18 @@ interface SceneProps {
   onNodeHover?: (node: GraphNode | null) => void;
 }
 
-type GlowKind = 'root' | 'folder' | 'collapsed' | 'file' | 'added' | 'modified' | 'renamed';
-
-// Generate a glowing circle texture using Canvas API
-const generateGlowTexture = (color: [number, number, number]) => {
+// Single shared white glow texture tinted per hex color in SpriteMaterial
+const generateWhiteGlowTexture = () => {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
   const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gradient.addColorStop(0, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 1)`);
-  gradient.addColorStop(0.4, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.6)`);
-  gradient.addColorStop(0.7, `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.15)`);
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.4, 'rgba(255, 255, 255, 0.6)');
+  gradient.addColorStop(0.7, 'rgba(255, 255, 255, 0.15)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 128, 128);
@@ -35,31 +49,24 @@ const generateGlowTexture = (color: [number, number, number]) => {
   return new THREE.CanvasTexture(canvas);
 };
 
-// Pre-generate textures (shared across all nodes)
-const glowTextures: Record<GlowKind, THREE.CanvasTexture> = {
-  root: generateGlowTexture([255, 200, 50]),
-  folder: generateGlowTexture([178, 0, 255]),
-  collapsed: generateGlowTexture([255, 100, 50]),
-  file: generateGlowTexture([0, 255, 204]),
-  added: generateGlowTexture([74, 222, 128]),
-  modified: generateGlowTexture([251, 191, 36]),
-  renamed: generateGlowTexture([96, 165, 250]),
-};
+const sharedGlowTexture = generateWhiteGlowTexture();
+const tintedMaterialPool = new Map<string, THREE.SpriteMaterial>();
 
-const makeMaterialSet = (opacity: number): Record<GlowKind, THREE.SpriteMaterial> => ({
-  root: new THREE.SpriteMaterial({ map: glowTextures.root, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  folder: new THREE.SpriteMaterial({ map: glowTextures.folder, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  collapsed: new THREE.SpriteMaterial({ map: glowTextures.collapsed, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  file: new THREE.SpriteMaterial({ map: glowTextures.file, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  added: new THREE.SpriteMaterial({ map: glowTextures.added, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  modified: new THREE.SpriteMaterial({ map: glowTextures.modified, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  renamed: new THREE.SpriteMaterial({ map: glowTextures.renamed, color: 0xffffff, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-});
-
-// Two shared material pools (normal vs faded) so nodes don't stomp each other's opacity during search
-const sharedMaterials = {
-  normal: makeMaterialSet(1.0),
-  faded: makeMaterialSet(0.15),
+const getGlowMaterial = (hexColor: string, faded: boolean): THREE.SpriteMaterial => {
+  const key = `${hexColor}:${faded ? 'f' : 'n'}`;
+  let mat = tintedMaterialPool.get(key);
+  if (!mat) {
+    mat = new THREE.SpriteMaterial({
+      map: sharedGlowTexture,
+      color: new THREE.Color(hexColor),
+      opacity: faded ? 0.15 : 1.0,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    tintedMaterialPool.set(key, mat);
+  }
+  return mat;
 };
 
 interface LabelOptions {
@@ -134,44 +141,64 @@ const createLabelSprite = ({
   const sprite = new THREE.Sprite(material);
   const worldHeight = textHeight * (height / fontSize);
   sprite.scale.set(worldHeight * (width / height), worldHeight, 1);
+  sprite.userData.renderedText = safeText;
   return sprite;
 };
 
-const resolveNodeVisual = (node: GraphNode) => {
+const resolveNodeVisual = (node: GraphNode, colorMode: ColorMode) => {
   const isRoot = node.id === 'ROOT';
   const isDir = node.group === 1;
   const isCollapsed = Boolean(node.isCollapsed);
   const status = node.status;
 
-  let kind: GlowKind = 'file';
+  let colorHex = '#00ffcc';
   let glowSize = 10;
 
   if (isRoot) {
-    kind = 'root';
+    colorHex = '#ffc832';
     glowSize = 28;
   } else if (isCollapsed) {
-    kind = 'collapsed';
+    colorHex = '#ff6432';
     glowSize = 20;
+  } else if (colorMode !== 'structure' && !isDir && node.customColor) {
+    colorHex = node.customColor;
+    glowSize = 11 + (node.sizeBoost || 0);
+    if (status) glowSize += 2;
   } else if (status === 'A') {
-    kind = 'added';
+    colorHex = '#4ade80';
     glowSize = isDir ? 20 : 14;
   } else if (status === 'M') {
-    kind = 'modified';
+    colorHex = '#fbbf24';
     glowSize = isDir ? 20 : 14;
   } else if (status === 'R') {
-    kind = 'renamed';
+    colorHex = '#60a5fa';
+    glowSize = isDir ? 20 : 14;
+  } else if (status === 'D') {
+    colorHex = '#f87171';
     glowSize = isDir ? 20 : 14;
   } else if (isDir) {
-    kind = 'folder';
+    colorHex = colorMode === 'structure' ? '#b200ff' : '#7c3aed';
     glowSize = 18;
   }
 
-  return { isRoot, isDir, isCollapsed, kind, glowSize };
+  const displayName =
+    isCollapsed && node.hiddenCount ? `${node.name} (${node.hiddenCount})` : node.name;
+  const hintText = isCollapsed
+    ? node.hiddenCount
+      ? `▶ ${node.hiddenCount} hidden`
+      : '▶ collapsed'
+    : '';
+
+  return { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText };
 };
 
 export const Scene: React.FC<SceneProps> = ({
   data,
   repoKey,
+  colorMode,
+  commitPulse,
+  pulseSeq,
+  focusRequest,
   hasSearchQuery = false,
   selectedFile = null,
   hoveredNodeId = null,
@@ -181,7 +208,12 @@ export const Scene: React.FC<SceneProps> = ({
   const fgRef = useRef<ForceGraphMethods<GraphNode, GraphLink> | undefined>(undefined);
   const hasZoomedRef = useRef(false);
   const totalNodesRef = useRef(0);
+  const colorModeRef = useRef<ColorMode>(colorMode);
+  const pulseStartMapRef = useRef<Map<string, number>>(new Map());
+  const pulseRafRef = useRef<number | null>(null);
+
   totalNodesRef.current = data?.nodes?.length || 0;
+  colorModeRef.current = colorMode;
 
   // Only auto-fit camera when switching to a newly loaded repository
   useEffect(() => {
@@ -204,34 +236,36 @@ export const Scene: React.FC<SceneProps> = ({
   computeLabelVisibleRef.current = computeLabelVisible;
 
   const createNodeObject = useCallback((node: GraphNode) => {
-    const { isRoot, isDir, isCollapsed, kind, glowSize } = resolveNodeVisual(node);
-    const pool = node.isFaded ? sharedMaterials.faded : sharedMaterials.normal;
+    const { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText } =
+      resolveNodeVisual(node, colorModeRef.current);
+    const isFaded = Boolean(node.isFaded);
 
     const group = new THREE.Group();
 
-    const glow = new THREE.Sprite(pool[kind]);
+    const glow = new THREE.Sprite(getGlowMaterial(colorHex, isFaded));
     glow.name = 'glow';
     glow.scale.set(glowSize, glowSize, 1);
+    glow.userData.baseSize = glowSize;
     group.add(glow);
 
     const label = createLabelSprite({
-      text: node.name,
+      text: displayName,
       textHeight: isRoot ? 6 : isDir ? 4.5 : 3.5,
       color: isRoot ? '#ffc832' : isDir ? '#d4a0ff' : '#a0f0e0',
       fontWeight: isRoot || isDir ? '600' : '400',
     });
     label.name = 'label';
     label.position.set(0, -(glowSize / 2 + 3), 0);
-    label.material.opacity = node.isFaded ? 0.15 : 1.0;
+    label.material.opacity = isFaded ? 0.15 : 1.0;
     label.visible = computeLabelVisibleRef.current(node, totalNodesRef.current);
     group.add(label);
 
     if (isCollapsed) {
       const hint = createLabelSprite({
-        text: '▶ collapsed',
+        text: hintText,
         textHeight: 2.5,
         color: '#ff8855',
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        backgroundColor: 'rgba(0,0,0,0.55)',
         paddingX: 8,
         paddingY: 4,
       });
@@ -243,7 +277,7 @@ export const Scene: React.FC<SceneProps> = ({
     return group;
   }, []);
 
-  // Sync visual state in place without regenerating canvas textures
+  // Sync visual state in place without recreating Three.js groups unnecessarily
   useEffect(() => {
     const nodes = data?.nodes;
     if (!nodes) return;
@@ -254,33 +288,56 @@ export const Scene: React.FC<SceneProps> = ({
       const group = node.__threeObj as THREE.Group | undefined;
       if (!group) continue;
 
-      const { isCollapsed, kind, glowSize } = resolveNodeVisual(node);
+      const { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText } =
+        resolveNodeVisual(node, colorMode);
       const isFaded = Boolean(node.isFaded);
-      const pool = isFaded ? sharedMaterials.faded : sharedMaterials.normal;
       const targetOpacity = isFaded ? 0.15 : 1.0;
 
       const glow = group.getObjectByName('glow') as THREE.Sprite | undefined;
       if (glow) {
-        const nextMat = pool[kind];
+        const nextMat = getGlowMaterial(colorHex, isFaded);
         if (glow.material !== nextMat) glow.material = nextMat;
-        if (glow.scale.x !== glowSize) glow.scale.set(glowSize, glowSize, 1);
+        glow.userData.baseSize = glowSize;
+        if (!pulseStartMapRef.current.has(node.id) && glow.scale.x !== glowSize) {
+          glow.scale.set(glowSize, glowSize, 1);
+        }
       }
 
-      const label = group.getObjectByName('label') as THREE.Sprite | undefined;
-      if (label) {
-        if (label.material.opacity !== targetOpacity) {
-          label.material.opacity = targetOpacity;
+      const oldLabel = group.getObjectByName('label') as THREE.Sprite | undefined;
+      if (oldLabel) {
+        if (oldLabel.userData.renderedText !== displayName) {
+          group.remove(oldLabel);
+          disposeThreeObject(oldLabel);
+          const nextLabel = createLabelSprite({
+            text: displayName,
+            textHeight: isRoot ? 6 : isDir ? 4.5 : 3.5,
+            color: isRoot ? '#ffc832' : isDir ? '#d4a0ff' : '#a0f0e0',
+            fontWeight: isRoot || isDir ? '600' : '400',
+          });
+          nextLabel.name = 'label';
+          nextLabel.position.set(0, -(glowSize / 2 + 3), 0);
+          nextLabel.material.opacity = targetOpacity;
+          nextLabel.visible = computeLabelVisible(node, totalNodes);
+          group.add(nextLabel);
+        } else {
+          if (oldLabel.material.opacity !== targetOpacity) {
+            oldLabel.material.opacity = targetOpacity;
+          }
+          oldLabel.visible = computeLabelVisible(node, totalNodes);
         }
-        label.visible = computeLabelVisible(node, totalNodes);
       }
 
       const hint = group.getObjectByName('hint') as THREE.Sprite | undefined;
-      if (isCollapsed && !hint) {
+      if (isCollapsed && (!hint || hint.userData.renderedText !== hintText)) {
+        if (hint) {
+          group.remove(hint);
+          disposeThreeObject(hint);
+        }
         const newHint = createLabelSprite({
-          text: '▶ collapsed',
+          text: hintText,
           textHeight: 2.5,
           color: '#ff8855',
-          backgroundColor: 'rgba(0,0,0,0.5)',
+          backgroundColor: 'rgba(0,0,0,0.55)',
           paddingX: 8,
           paddingY: 4,
         });
@@ -292,13 +349,105 @@ export const Scene: React.FC<SceneProps> = ({
         disposeThreeObject(hint);
       }
     }
-  }, [data, computeLabelVisible]);
+  }, [data, colorMode, computeLabelVisible]);
+
+  // Commit Pulse: emit link particles & animate brief glow bursts on changed files
+  useEffect(() => {
+    if (!commitPulse || pulseSeq === 0) return;
+
+    const fg = fgRef.current;
+    const now = performance.now();
+    const changedNodes = data.nodes.filter((n) => Boolean(n.status));
+
+    if (changedNodes.length === 0) return;
+
+    for (const node of changedNodes) {
+      pulseStartMapRef.current.set(node.id, now);
+    }
+
+    if (fg) {
+      for (const link of data.links) {
+        const target = typeof link.target === 'object' ? link.target : null;
+        if (target?.status) {
+          fg.emitParticle(link);
+        }
+      }
+    }
+
+    if (pulseRafRef.current !== null) {
+      cancelAnimationFrame(pulseRafRef.current);
+    }
+
+    const durationMs = 650;
+    const animatePulse = (frameTime: number) => {
+      let hasActive = false;
+      for (const node of data.nodes) {
+        const start = pulseStartMapRef.current.get(node.id);
+        if (start === undefined) continue;
+
+        const group = node.__threeObj as THREE.Group | undefined;
+        const glow = group?.getObjectByName('glow') as THREE.Sprite | undefined;
+        const baseSize = Number(glow?.userData.baseSize || 12);
+
+        const elapsed = frameTime - start;
+        if (elapsed >= durationMs) {
+          pulseStartMapRef.current.delete(node.id);
+          if (glow) glow.scale.set(baseSize, baseSize, 1);
+        } else {
+          hasActive = true;
+          const progress = elapsed / durationMs;
+          // Sharp pop up followed by smooth exponential decay
+          const boost = Math.sin(progress * Math.PI) * (1 - progress * 0.4) * 0.85;
+          const s = baseSize * (1 + boost);
+          if (glow) glow.scale.set(s, s, 1);
+        }
+      }
+
+      if (hasActive) {
+        pulseRafRef.current = requestAnimationFrame(animatePulse);
+      } else {
+        pulseRafRef.current = null;
+      }
+    };
+
+    pulseRafRef.current = requestAnimationFrame(animatePulse);
+
+    return () => {
+      if (pulseRafRef.current !== null) {
+        cancelAnimationFrame(pulseRafRef.current);
+        pulseRafRef.current = null;
+      }
+    };
+  }, [pulseSeq, commitPulse, data]);
+
+  // Smooth camera fly-to selected or searched node
+  useEffect(() => {
+    if (!focusRequest || !fgRef.current) return;
+    const targetNode = data.nodes.find((n) => n.id === focusRequest.nodeId);
+    if (!targetNode || targetNode.x == null || targetNode.y == null || targetNode.z == null) {
+      return;
+    }
+
+    const { x, y, z } = targetNode;
+    const dist = Math.hypot(x, y, z);
+    const camPos =
+      dist < 1
+        ? { x: x, y: y + 20, z: z + 95 }
+        : {
+            x: x * (1 + 95 / dist),
+            y: y * (1 + 95 / dist),
+            z: z * (1 + 95 / dist),
+          };
+
+    fgRef.current.cameraPosition(camPos, { x, y, z }, 750);
+  }, [focusRequest, data.nodes]);
 
   const getLinkColor = useCallback((link: GraphLink) => {
     const targetStatus = typeof link.target === 'object' ? link.target?.status : null;
-    if (targetStatus === 'A') return 'rgba(74, 222, 128, 0.7)';
-    if (targetStatus === 'M') return 'rgba(251, 191, 36, 0.7)';
-    if (targetStatus === 'R') return 'rgba(96, 165, 250, 0.7)';
+    if (targetStatus === 'A') return 'rgba(74, 222, 128, 0.75)';
+    if (targetStatus === 'M') return 'rgba(251, 191, 36, 0.75)';
+    if (targetStatus === 'R') return 'rgba(96, 165, 250, 0.75)';
+    if (targetStatus === 'D') return 'rgba(248, 113, 113, 0.75)';
     return 'rgba(0, 255, 204, 0.25)';
   }, []);
 
@@ -312,6 +461,7 @@ export const Scene: React.FC<SceneProps> = ({
     if (targetStatus === 'A') return '#4ade80';
     if (targetStatus === 'M') return '#fbbf24';
     if (targetStatus === 'R') return '#60a5fa';
+    if (targetStatus === 'D') return '#f87171';
     return 'rgba(178, 0, 255, 0.7)';
   }, []);
 

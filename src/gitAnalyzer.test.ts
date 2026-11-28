@@ -30,7 +30,8 @@ function createTempRepo(): string {
   git('mv', 'src/old.ts', 'src/new.ts');
   fs.appendFileSync(path.join(dir, 'README.md'), 'updated\n');
   git('add', 'README.md');
-  git('commit', '-m', 'Rename file');
+  git('commit', '-m', 'Rename file', '-m', 'Detailed body line 1\nDetailed body line 2');
+  git('tag', 'v1.0.0');
 
   return dir;
 }
@@ -43,7 +44,7 @@ afterEach(() => {
 });
 
 describe('analyzeGitHistory', () => {
-  it('parses commits oldest-first and tracks rename oldPath', async () => {
+  it('parses multiline commit messages, refs, and rename oldPath', async () => {
     const repoDir = createTempRepo();
     const history = await analyzeGitHistory(repoDir);
 
@@ -55,12 +56,15 @@ describe('analyzeGitHistory', () => {
     expect(history.commits[0].changes).toEqual([{ status: 'A', path: 'README.md' }]);
 
     const renameCommit = history.commits[2];
-    expect(renameCommit.message).toBe('Rename file');
+    expect(renameCommit.message).toBe('Rename file\n\nDetailed body line 1\nDetailed body line 2');
     expect(renameCommit.changes).toContainEqual({
       status: 'R',
       oldPath: 'src/old.ts',
       path: 'src/new.ts',
     });
+
+    expect(history.refs.some((r) => r.kind === 'tag' && r.name === 'v1.0.0')).toBe(true);
+    expect(history.refs.some((r) => r.kind === 'branch')).toBe(true);
   });
 
   it('seeds baseFiles from parent tree when maxCommits truncates history', async () => {

@@ -41,7 +41,12 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
               ) : (
                 <FileCode size={18} color="#00ffcc" />
               )}
-              <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{hoverNode.name}</span>
+              <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                {hoverNode.name}
+                {hoverNode.isCollapsed && hoverNode.hiddenCount
+                  ? ` (${hoverNode.hiddenCount})`
+                  : ''}
+              </span>
             </div>
             <div
               className="text-xs"
@@ -57,7 +62,7 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
             {hoverNode.status && (
               <div
                 style={{
-                  marginTop: '4px',
+                  marginTop: '2px',
                   padding: '4px 8px',
                   borderRadius: '4px',
                   fontSize: '12px',
@@ -85,16 +90,47 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
                 {hoverNode.status === 'A'
                   ? '[+] Added'
                   : hoverNode.status === 'D'
-                    ? '[-] Deleted'
+                    ? '[-] Removed / Deleted'
                     : hoverNode.status === 'M'
                       ? '[*] Modified'
                       : '[→] Renamed'}
               </div>
             )}
 
+            {hoverNode.group === 2 && (hoverNode.language || hoverNode.churnCount !== undefined) && (
+              <div
+                className="text-xs"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '6px',
+                  color: 'var(--color-neutral-200)',
+                }}
+              >
+                {hoverNode.language && (
+                  <span className="badge" style={{ padding: '2px 8px', textTransform: 'none' }}>
+                    {hoverNode.language}
+                  </span>
+                )}
+                {hoverNode.churnCount !== undefined && (
+                  <span className="badge" style={{ padding: '2px 8px', textTransform: 'none' }}>
+                    {hoverNode.churnCount} edits
+                  </span>
+                )}
+                {hoverNode.primaryAuthor && (
+                  <span className="badge" style={{ padding: '2px 8px', textTransform: 'none' }}>
+                    👤 {hoverNode.primaryAuthor}
+                    {hoverNode.authorCount && hoverNode.authorCount > 1
+                      ? ` (+${hoverNode.authorCount - 1})`
+                      : ' (Bus Factor: 1)'}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div
               style={{
-                marginTop: '4px',
+                marginTop: '2px',
                 padding: '6px 10px',
                 background: 'rgba(255,255,255,0.05)',
                 borderRadius: '6px',
@@ -109,7 +145,7 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
                   ? 'Repository root'
                   : hoverNode.group === 1
                     ? hoverNode.isCollapsed
-                      ? 'Click to expand folder'
+                      ? `Click to expand (${hoverNode.hiddenCount || 0} hidden)`
                       : 'Click to collapse folder'
                     : 'Click to view file contents'}
               </span>

@@ -15,6 +15,12 @@ export interface Commit {
   changes: FileChange[];
 }
 
+export interface GitRef {
+  name: string;
+  kind: 'branch' | 'tag';
+  hash: string;
+}
+
 export interface CheckoutState {
   available: boolean;
   isDetached: boolean;
@@ -30,6 +36,7 @@ export interface RepoHistoryResponse {
   repoName?: string;
   commits?: Commit[];
   baseFiles?: string[];
+  refs?: GitRef[];
   checkoutState?: CheckoutState;
   error?: string;
 }
@@ -40,6 +47,34 @@ export interface ToastItem {
   message: string;
 }
 
+export type ColorMode = 'structure' | 'languages' | 'hotspots' | 'authors';
+
+export type PlaybackSpeed = 0.5 | 1 | 2 | 5;
+
+export interface RecentRepo {
+  type: 'local' | 'github';
+  target: string;
+  name: string;
+  lastOpened: number;
+}
+
+export type AiProvider = 'webgpu' | 'ollama' | 'openai';
+
+export interface AiSettings {
+  provider: AiProvider;
+  ollamaUrl: string;
+  ollamaModel: string;
+  openaiUrl: string;
+  openaiModel: string;
+  openaiKey: string;
+}
+
+export interface CompareState {
+  enabled: boolean;
+  idxA: number;
+  idxB: number;
+}
+
 export interface GraphNodeData {
   id: string;
   name: string;
@@ -48,6 +83,13 @@ export interface GraphNodeData {
   isCollapsed?: boolean;
   isFaded?: boolean;
   status?: string | null;
+  hiddenCount?: number;
+  customColor?: string | null;
+  sizeBoost?: number;
+  language?: string;
+  churnCount?: number;
+  primaryAuthor?: string;
+  authorCount?: number;
   __threeObj?: THREE.Object3D;
 }
 

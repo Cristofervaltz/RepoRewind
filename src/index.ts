@@ -14,6 +14,21 @@ const execFileAsync = promisify(execFile);
 const HASH_REGEX = /^[a-f0-9]{4,40}$/i;
 const SLUG_SEGMENT_REGEX = /^[a-zA-Z0-9_.-]+$/;
 
+const IMAGE_MIME_MAP: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.bmp': 'image/bmp',
+};
+
+function getImageMimeType(filePath: string): string | null {
+  const ext = path.extname(filePath).toLowerCase();
+  return IMAGE_MIME_MAP[ext] || null;
+}
+
 export interface CheckoutState {
   available: boolean;
   isDetached: boolean;
@@ -453,20 +468,43 @@ async function startServer(repoPath: string, options: CliOptions) {
           fs.rmSync(cacheDir, { recursive: true, force: true });
         }
         fs.mkdirSync(path.dirname(cacheDir), { recursive: true });
-        await execFileAsync('git', ['clone', '--depth', '2000', cloneUrl, cacheDir], {
-          windowsHide: true,
-        });
-      } else {
-        // Refresh existing cache so returning to a repo doesn't show stale history
         try {
-          await execFileAsync('git', ['-C', cacheDir, 'fetch', '--depth', '2000', 'origin'], {
+          // Blobless partial clone skips downloading historical file contents until a file is actually opened
+          await execFileAsync(
+            'git',
+            ['clone', '--filter=blob:none', '--no-checkout', '--depth', '2000', cloneUrl, cacheDir],
+            { windowsHide: true }
+          );
+        } catch {
+          if (fs.existsSync(cacheDir)) {
+            fs.rmSync(cacheDir, { recursive: true, force: true });
+          }
+          await execFileAsync('git', ['clone', '--depth', '2000', cloneUrl, cacheDir], {
             windowsHide: true,
           });
-          await execFileAsync('git', ['-C', cacheDir, 'reset', '--hard', 'FETCH_HEAD'], {
+        }
+      } else {
+        // Refresh existing cache without checking out blobs so returning to a repo stays fast and fresh
+        try {
+          await execFileAsync(
+            'git',
+            ['-C', cacheDir, 'fetch', '--filter=blob:none', '--depth', '2000', 'origin'],
+            { windowsHide: true }
+          );
+          await execFileAsync('git', ['-C', cacheDir, 'reset', '--soft', 'FETCH_HEAD'], {
             windowsHide: true,
           });
         } catch {
-          // Keep cached copy if offline or fetch temporarily fails
+          try {
+            await execFileAsync('git', ['-C', cacheDir, 'fetch', '--depth', '2000', 'origin'], {
+              windowsHide: true,
+            });
+            await execFileAsync('git', ['-C', cacheDir, 'reset', '--soft', 'FETCH_HEAD'], {
+              windowsHide: true,
+            });
+          } catch {
+            // Keep cached copy if offline or fetch temporarily fails
+          }
         }
       }
 
@@ -504,16 +542,36 @@ async function startServer(repoPath: string, options: CliOptions) {
   app.get('/api/file', async (req, res) => {
     const hash = typeof req.query.hash === 'string' ? req.query.hash.trim() : '';
     const filePath = sanitizeRepoFilePath(req.query.path);
+    const useParent = req.query.rev === 'parent';
     if (!isValidHash(hash) || !filePath) {
       return res.status(400).json({ error: 'Invalid commit hash or file path.' });
     }
     try {
+      const targetRev = useParent ? `${hash}^` : hash;
       // use buffer encoding to catch binary blobs cleanly before converting to utf8
       const { stdout } = await execFileAsync(
         'git',
-        ['-C', currentRepoPath, 'show', `${hash}:${filePath}`],
+        ['-C', currentRepoPath, 'show', `${targetRev}:${filePath}`],
         { encoding: 'buffer', maxBuffer: 20 * 1024 * 1024, windowsHide: true }
       );
+      const mimeType = getImageMimeType(filePath);
+      if (mimeType) {
+        if (stdout.length > 5 * 1024 * 1024) {
+          return res.json({
+            content: '',
+            isBinary: true,
+            error: 'Image exceeds 5MB preview limit.',
+          });
+        }
+        return res.json({
+          content: '',
+          isBinary: true,
+          isImage: true,
+          mimeType,
+          contentBase64: stdout.toString('base64'),
+          fromParent: useParent,
+        });
+      }
       if (stdout.includes(0)) {
         return res.json({
           content: '',
@@ -521,7 +579,13 @@ async function startServer(repoPath: string, options: CliOptions) {
           error: 'Binary file cannot be previewed as text.',
         });
       }
-      res.json({ content: stdout.toString('utf8'), isBinary: false });
+      const isSvg = path.extname(filePath).toLowerCase() === '.svg';
+      res.json({
+        content: stdout.toString('utf8'),
+        isBinary: false,
+        isSvg,
+        fromParent: useParent,
+      });
     } catch {
       res.status(404).json({
         error: 'Failed to retrieve file content (might not exist in this commit).',
@@ -624,6 +688,98 @@ async function startServer(repoPath: string, options: CliOptions) {
       res.status(500).json({
         error: 'Failed to return to original branch/HEAD.',
       });
+    }
+  });
+
+  app.post('/api/ai/story', async (req, res) => {
+    const provider = req.body?.provider;
+    const rawBaseUrl = typeof req.body?.baseUrl === 'string' ? req.body.baseUrl.trim() : '';
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+    const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+    const systemPrompt =
+      typeof req.body?.systemPrompt === 'string' ? req.body.systemPrompt : '';
+    const userPrompt = typeof req.body?.userPrompt === 'string' ? req.body.userPrompt : '';
+
+    if ((provider !== 'ollama' && provider !== 'openai') || !rawBaseUrl || !model || !userPrompt) {
+      return res.status(400).json({ error: 'Missing AI provider, base URL, model, or prompt.' });
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawBaseUrl);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Only http/https AI endpoint URLs are supported.' });
+      }
+    } catch {
+      return res.status(400).json({ error: 'Invalid AI endpoint URL.' });
+    }
+
+    const cleanBase = parsedUrl.toString().replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+
+    try {
+      if (provider === 'ollama') {
+        const endpoint = cleanBase.endsWith('/api/chat') ? cleanBase : `${cleanBase}/api/chat`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            stream: false,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          const text = await response.text().catch(() => '');
+          return res.status(response.status).json({
+            error: `Ollama error (${response.status}): ${text.slice(0, 200) || response.statusText}`,
+          });
+        }
+        const data = (await response.json()) as { message?: { content?: string } };
+        return res.json({ content: data.message?.content?.trim() || '' });
+      }
+
+      const endpoint = cleanBase.endsWith('/chat/completions')
+        ? cleanBase
+        : `${cleanBase}/chat/completions`;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          temperature: 0.6,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        return res.status(response.status).json({
+          error: `AI API error (${response.status}): ${text.slice(0, 200) || response.statusText}`,
+        });
+      }
+
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      return res.json({ content: data.choices?.[0]?.message?.content?.trim() || '' });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to query external AI endpoint';
+      return res.status(502).json({ error: msg });
+    } finally {
+      clearTimeout(timeout);
     }
   });
 

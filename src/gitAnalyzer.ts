@@ -19,11 +19,70 @@ export interface Commit {
   changes: FileChange[];
 }
 
+export interface GitRef {
+  name: string;
+  kind: 'branch' | 'tag';
+  hash: string;
+}
+
 export interface RepoHistory {
   repoName: string;
   commits: Commit[];
   baseFiles: string[];
+  refs: GitRef[];
 }
+
+const parseCommitRecord = (record: string): Commit | null => {
+  const clean = record.trim();
+  if (!clean) return null;
+
+  const metaEndIdx = clean.indexOf('\x1d');
+  const headerPart = metaEndIdx === -1 ? clean : clean.slice(0, metaEndIdx);
+  const filesPart = metaEndIdx === -1 ? '' : clean.slice(metaEndIdx + 1);
+
+  const parts = headerPart.split('\x1f');
+  const hash = (parts[0] || '').trim();
+  if (!hash) return null;
+
+  const author = (parts[1] || 'Unknown').trim();
+  const date = (parts[2] || '').trim();
+  const message = parts.slice(3).join('\x1f').replace(/\r\n/g, '\n').trim();
+
+  const changes: FileChange[] = [];
+  if (filesPart) {
+    const fileLines = filesPart.split(/\r?\n/);
+    for (const rawLine of fileLines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const cols = line.split('\t');
+      const rawStatus = cols[0];
+      if (!rawStatus || cols.length < 2) continue;
+
+      const code = rawStatus.charAt(0);
+      if (code === 'R' && cols.length >= 3) {
+        // Track oldPath too so renamed files don't leave ghosts in the tree
+        changes.push({
+          status: 'R',
+          oldPath: cols[1],
+          path: cols[2],
+        });
+      } else if (code === 'C' && cols.length >= 3) {
+        changes.push({
+          status: 'A',
+          path: cols[2],
+        });
+      } else {
+        changes.push({
+          status: code,
+          path: cols[1],
+        });
+      }
+    }
+  }
+
+  return { hash, author, date, message, changes };
+};
 
 export async function analyzeGitHistory(repoPath: string, maxCommits = 2000): Promise<RepoHistory> {
   const absolutePath = path.resolve(repoPath);
@@ -32,7 +91,8 @@ export async function analyzeGitHistory(repoPath: string, maxCommits = 2000): Pr
     throw new Error('Not a git repository. Missing .git directory.');
   }
 
-  // Stream git log via spawn so large repos don't block the event loop or hit execSync buffer caps
+  // Stream git log via spawn so large repos don't block the event loop or hit execSync buffer caps.
+  // \x1eCOMMIT\x1f separates commits cleanly even when commit messages (%B) span multiple lines.
   const args = [
     '-c', 'core.quotePath=false',
     '--no-pager',
@@ -41,64 +101,50 @@ export async function analyzeGitHistory(repoPath: string, maxCommits = 2000): Pr
     '-n', String(maxCommits),
     '--name-status',
     '--date=iso',
-    '--pretty=format:COMMIT%x1f%H%x1f%an%x1f%ad%x1f%s',
+    '--pretty=format:%x1eCOMMIT%x1f%H%x1f%an%x1f%ad%x1f%B%x1d',
   ];
 
   const commits: Commit[] = await new Promise((resolve, reject) => {
     const child = spawn('git', args, { windowsHide: true });
     const parsedCommits: Commit[] = [];
-    let currentCommit: Commit | null = null;
+    const marker = '\x1eCOMMIT\x1f';
     let buffer = '';
     let stderr = '';
 
-    const processLine = (rawLine: string) => {
-      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-      if (line.startsWith('COMMIT\x1f')) {
-        const parts = line.split('\x1f');
-        currentCommit = {
-          hash: parts[1] || '',
-          author: parts[2] || 'Unknown',
-          date: parts[3] || '',
-          message: parts.slice(4).join('\x1f'),
-          changes: [],
-        };
-        parsedCommits.push(currentCommit);
-      } else if (line.trim() !== '' && currentCommit) {
-        const cols = line.split('\t');
-        const rawStatus = cols[0];
-        if (!rawStatus || cols.length < 2) return;
+    const drainBuffer = (flushAll: boolean) => {
+      let startIdx = buffer.indexOf(marker);
+      if (startIdx === -1) {
+        if (flushAll) buffer = '';
+        return;
+      }
 
-        const code = rawStatus.charAt(0);
-        if (code === 'R' && cols.length >= 3) {
-          // Track oldPath too so renamed files don't leave ghosts in the tree
-          currentCommit.changes.push({
-            status: 'R',
-            oldPath: cols[1],
-            path: cols[2],
-          });
-        } else if (code === 'C' && cols.length >= 3) {
-          currentCommit.changes.push({
-            status: 'A',
-            path: cols[2],
-          });
-        } else {
-          currentCommit.changes.push({
-            status: code,
-            path: cols[1],
-          });
-        }
+      if (startIdx > 0) {
+        buffer = buffer.slice(startIdx);
+      }
+
+      while (true) {
+        const nextIdx = buffer.indexOf(marker, marker.length);
+        if (nextIdx === -1) break;
+
+        const record = buffer.slice(marker.length, nextIdx);
+        const parsed = parseCommitRecord(record);
+        if (parsed) parsedCommits.push(parsed);
+
+        buffer = buffer.slice(nextIdx);
+      }
+
+      if (flushAll && buffer.startsWith(marker)) {
+        const record = buffer.slice(marker.length);
+        const parsed = parseCommitRecord(record);
+        if (parsed) parsedCommits.push(parsed);
+        buffer = '';
       }
     };
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk;
-      let idx = buffer.indexOf('\n');
-      while (idx !== -1) {
-        processLine(buffer.slice(0, idx));
-        buffer = buffer.slice(idx + 1);
-        idx = buffer.indexOf('\n');
-      }
+      drainBuffer(false);
     });
 
     child.stderr.setEncoding('utf8');
@@ -108,9 +154,7 @@ export async function analyzeGitHistory(repoPath: string, maxCommits = 2000): Pr
 
     child.on('error', (err) => reject(err));
     child.on('close', (code) => {
-      if (buffer.length > 0) {
-        processLine(buffer);
-      }
+      drainBuffer(true);
       if (code !== 0) {
         // Empty repo with no commits yet shouldn't crash the whole analyzer
         if (stderr.includes('does not have any commits yet')) {
@@ -132,7 +176,9 @@ export async function analyzeGitHistory(repoPath: string, maxCommits = 2000): Pr
   if (commits.length > 0) {
     const oldestParent = `${commits[0].hash}^`;
     try {
-      await execFileAsync('git', ['-C', absolutePath, 'rev-parse', '--verify', '--quiet', oldestParent], { windowsHide: true });
+      await execFileAsync('git', ['-C', absolutePath, 'rev-parse', '--verify', '--quiet', oldestParent], {
+        windowsHide: true,
+      });
       const { stdout } = await execFileAsync(
         'git',
         ['-c', 'core.quotePath=false', '-C', absolutePath, 'ls-tree', '-r', '--name-only', oldestParent],
@@ -144,5 +190,35 @@ export async function analyzeGitHistory(repoPath: string, maxCommits = 2000): Pr
     }
   }
 
-  return { repoName: path.basename(absolutePath), commits, baseFiles };
+  // Load branches and tags (dereferencing annotated tags) for timeline markers
+  const refs: GitRef[] = [];
+  try {
+    const { stdout: refOut } = await execFileAsync(
+      'git',
+      [
+        '-C',
+        absolutePath,
+        'for-each-ref',
+        '--format=%(refname)%09%(*objectname)%09%(objectname)',
+        'refs/heads',
+        'refs/tags',
+      ],
+      { maxBuffer: 10 * 1024 * 1024, windowsHide: true }
+    );
+    for (const line of refOut.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const [fullRef, derefHash, objHash] = line.split('\t');
+      const hash = (derefHash || objHash || '').trim();
+      if (!fullRef || !hash) continue;
+      if (fullRef.startsWith('refs/heads/')) {
+        refs.push({ name: fullRef.slice('refs/heads/'.length), kind: 'branch', hash });
+      } else if (fullRef.startsWith('refs/tags/')) {
+        refs.push({ name: fullRef.slice('refs/tags/'.length), kind: 'tag', hash });
+      }
+    }
+  } catch {
+    // Refs are optional decoration
+  }
+
+  return { repoName: path.basename(absolutePath), commits, baseFiles, refs };
 }

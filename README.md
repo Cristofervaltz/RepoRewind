@@ -33,15 +33,16 @@ Instead of reading old pull requests, just scrub the timeline and watch your arc
   - 🔵 **Cyan Nodes**: Source files.
 - **Particle Flows**: Animated directional particles flow through the graph, illustrating dependencies and structure.
 
-### 🕰️ 4D Time Scrubbing
-- Drag the timeline slider to seamlessly travel through the history of your repository.
-- Watch files pop into existence, microservices split, and massive refactors unfold right before your eyes.
-- Our optimized physics cache ensures the layout remains perfectly stable across time jumps—no sudden layout resets!
+### 🕰️ 4D Time Scrubbing & Architecture Compare
+- Drag the timeline slider with commit activity sparkline, branch/tag markers, playback speeds (`0.5x`–`5x`), and Commit Pulse animations.
+- **Compare A ↔ B**: Compare architecture between any two commits or tags directly in 3D (`+Added`, `~Modified`, `-Removed`).
+- **Visual Lenses**: Switch color modes between `Structure`, `Languages`, `Hotspots (Churn)`, and `Authors (Bus Factor)`.
+- **File Time-Travel & Inspector**: Syntax-highlighted code/diff viewer, line numbers, image/SVG previews, and per-file commit history navigation.
+- **Export**: Download standalone HTML commit snapshots or record WebM 3D timelapses.
 
-### 🤖 Local AI Storyteller (WebLLM)
-- Uses WebGPU and local quantization models (like Phi-3 or Llama-3-8B) directly in your browser tab.
-- Generates context-aware narrative summaries of what was happening in the codebase during specific eras.
-- **100% Private**: Your code never leaves your machine.
+### 🤖 AI Storyteller (WebGPU / Ollama / OpenAI-Compatible)
+- Uses WebGPU and local quantization models directly in your browser tab when supported, or connects to local Ollama / any OpenAI-compatible API.
+- Windows commit context cleanly around the active era and caches summaries per commit hash.
 
 ### 🚀 Zero-Config Magic
 - Run one command in any `.git` repository, and the 3D player opens instantly. No API keys, no databases, no complex setup.
@@ -53,10 +54,12 @@ Instead of reading old pull requests, just scrub the timeline and watch your arc
 The fastest way to experience RepoRewind is to run it directly via `npx` (requires Node.js v18+).
 
 ```bash
-npx reporewind analyze .
+npx reporewind
+# or specify a repository path:
+npx reporewind /path/to/repo
 ```
 
-*Note: On first run with AI features enabled, the browser will download a lightweight 4-bit quantization model (~1.5GB) into its cache for local inference.*
+*Note: On first run with in-browser WebGPU AI enabled, the browser will download a lightweight 4-bit quantization model into its cache for local inference. If WebGPU is unavailable, switch to Ollama or an OpenAI-compatible API in the AI Lore Generator panel.*
 
 ### Manual Installation (Development)
 
@@ -69,26 +72,25 @@ cd RepoRewind
 2. **Install Dependencies**
 ```bash
 npm install
-cd ui && npm install
+npm --prefix ui install
 ```
 
-3. **Run the CLI & UI**
+3. **Build & Run**
 ```bash
-npm run dev analyze .
+npm run build
+npm start -- .
 ```
 
 ---
 
 ## 🕹️ Controls
 
-Once the local server starts, RepoRewind automatically opens `http://localhost:3000` in your default browser. 
+Once the local server starts, RepoRewind automatically opens `http://localhost:3000` (or the next free port) in your default browser.
 
-- **🖱️ Drag**: Rotate the camera around the 3D graph.
-- **⚙️ Scroll**: Zoom in and out.
-- **👆 Click on Purple Folders**: Expand or collapse the directory.
-- **⏳ Timeline Scrubber**: Travel forward and backward through Git history.
-- **⏱️ Time-Travel to this Era**: Physically run `git checkout` to roll back your actual hard drive files to the selected era.
-- **🤖 AI Storyteller**: Click the generate button to read an AI narrative of the current timeline era.
+- **🖱️ Drag / Scroll**: Rotate and zoom the 3D graph.
+- **👆 Click Folders / Files**: Collapse folders (with hidden item badge) or inspect file diffs, full sources, and file history.
+- **⌨️ Shortcuts**: `Space` play/pause • `←` / `→` step commits • `/` or `Ctrl+K` search • `Esc` close or clear.
+- **⏱️ Time-Travel to this Era**: Safely `git checkout` a clean working tree to inspect files on disk, with a one-click return button back to your original branch.
 
 ---
 
