@@ -80,12 +80,13 @@ export const TimelineBar = ({
     hoveredMarkerIdx !== null ? refMarkers.find((m) => m.idx === hoveredMarkerIdx) : null;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 50 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.8, delay: 0.2 }}
-      className="glass-panel panel-bottom flex-row"
-    >
+    <div className="panel-bottom-wrap">
+      <motion.div
+        initial={{ opacity: 0, y: 50 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.8, delay: 0.2 }}
+        className="glass-panel panel-bottom flex-row"
+      >
       <div className="flex-row" style={{ gap: '8px', flexShrink: 0 }}>
         <button
           className="btn-icon"
@@ -221,6 +222,7 @@ export const TimelineBar = ({
           </span>
         </div>
       </div>
-    </motion.div>
+      </motion.div>
+    </div>
   );
 };

@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from 'react';
+import { useRef, useCallback, useEffect, useState } from 'react';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
 import * as THREE from 'three';
 import type {
@@ -30,36 +30,173 @@ interface SceneProps {
   onNodeHover?: (node: GraphNode | null) => void;
 }
 
-// Single shared white glow texture tinted per hex color in SpriteMaterial
-const generateWhiteGlowTexture = () => {
+type SpotArchetype = 'root' | 'dir' | 'collapsed' | 'file' | 'active';
+
+// Generate crisp 256x256 procedural spot textures per node archetype (tinted cleanly via SpriteMaterial.color)
+const createSpotTexture = (archetype: SpotArchetype): THREE.CanvasTexture => {
+  const size = 256;
+  const half = size / 2;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  gradient.addColorStop(0.4, 'rgba(255, 255, 255, 0.6)');
-  gradient.addColorStop(0.7, 'rgba(255, 255, 255, 0.15)');
-  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  const drawSoftAura = (maxRadius: number, peakAlpha: number) => {
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, maxRadius);
+    grad.addColorStop(0, `rgba(255, 255, 255, ${peakAlpha})`);
+    grad.addColorStop(0.32, `rgba(255, 255, 255, ${(peakAlpha * 0.42).toFixed(3)})`);
+    grad.addColorStop(0.68, `rgba(255, 255, 255, ${(peakAlpha * 0.1).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(half, half, maxRadius, 0, Math.PI * 2);
+    ctx.fill();
+  };
 
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 128, 128);
+  const drawCoreBead = (radius: number, innerAlpha = 1) => {
+    const coreGrad = ctx.createRadialGradient(half, half, 0, half, half, radius);
+    coreGrad.addColorStop(0, `rgba(255, 255, 255, ${innerAlpha})`);
+    coreGrad.addColorStop(0.55, `rgba(255, 255, 255, ${(innerAlpha * 0.92).toFixed(3)})`);
+    coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(half, half, radius, 0, Math.PI * 2);
+    ctx.fill();
+  };
 
-  return new THREE.CanvasTexture(canvas);
+  if (archetype === 'root') {
+    drawSoftAura(124, 0.48);
+    drawCoreBead(30, 1);
+
+    // Inner bright ring
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(half, half, 48, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Segmented outer orbital ring
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([16, 12]);
+    ctx.beginPath();
+    ctx.arc(half, half, 82, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Cardinal reticle ticks
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(half + Math.cos(a) * 90, half + Math.sin(a) * 90);
+      ctx.lineTo(half + Math.cos(a) * 108, half + Math.sin(a) * 108);
+      ctx.stroke();
+    }
+  } else if (archetype === 'dir') {
+    drawSoftAura(110, 0.3);
+    drawCoreBead(22, 0.96);
+
+    // Hollow orbital ring with 4 subtle corner pips
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(half, half, 50, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.arc(half + Math.cos(a) * 50, half + Math.sin(a) * 50, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (archetype === 'collapsed') {
+    drawSoftAura(118, 0.36);
+    drawCoreBead(24, 1);
+
+    // Double packed concentric rings
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(half, half, 42, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 4; i++) {
+      const start = Math.PI / 4 + (i * Math.PI) / 2 - 0.35;
+      ctx.beginPath();
+      ctx.arc(half, half, 66, start, start + 0.7);
+      ctx.stroke();
+    }
+  } else if (archetype === 'active') {
+    drawSoftAura(118, 0.42);
+    drawCoreBead(24, 1);
+
+    // Precision target reticle arcs for modified/added/hotspot files
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const start = (i * Math.PI) / 2 + 0.24;
+      const end = ((i + 1) * Math.PI) / 2 - 0.24;
+      ctx.beginPath();
+      ctx.arc(half, half, 54, start, end);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(half + Math.cos(a) * 64, half + Math.sin(a) * 64);
+      ctx.lineTo(half + Math.cos(a) * 80, half + Math.sin(a) * 80);
+      ctx.stroke();
+    }
+  } else {
+    // Crisp star-dot file spot with restrained aura so clusters stay readable
+    drawSoftAura(92, 0.26);
+    drawCoreBead(20, 1);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(half, half, 34, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 };
 
-const sharedGlowTexture = generateWhiteGlowTexture();
+const spotTextures: Record<SpotArchetype, THREE.CanvasTexture> = {
+  root: createSpotTexture('root'),
+  dir: createSpotTexture('dir'),
+  collapsed: createSpotTexture('collapsed'),
+  file: createSpotTexture('file'),
+  active: createSpotTexture('active'),
+};
+
 const tintedMaterialPool = new Map<string, THREE.SpriteMaterial>();
 
-const getGlowMaterial = (hexColor: string, faded: boolean): THREE.SpriteMaterial => {
-  const key = `${hexColor}:${faded ? 'f' : 'n'}`;
+const getSpotMaterial = (
+  archetype: SpotArchetype,
+  hexColor: string,
+  faded: boolean
+): THREE.SpriteMaterial => {
+  const key = `${archetype}:${hexColor}:${faded ? 'f' : 'n'}`;
   let mat = tintedMaterialPool.get(key);
   if (!mat) {
     mat = new THREE.SpriteMaterial({
-      map: sharedGlowTexture,
+      map: spotTextures[archetype],
       color: new THREE.Color(hexColor),
-      opacity: faded ? 0.15 : 1.0,
+      opacity: faded ? 0.14 : 1.0,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -75,6 +212,7 @@ interface LabelOptions {
   color: string;
   fontWeight?: string;
   backgroundColor?: string;
+  borderColor?: string;
   paddingX?: number;
   paddingY?: number;
   borderRadius?: number;
@@ -87,10 +225,11 @@ const createLabelSprite = ({
   textHeight,
   color,
   fontWeight = '400',
-  backgroundColor = 'rgba(0,0,0,0.55)',
+  backgroundColor = 'rgba(6, 8, 14, 0.72)',
+  borderColor = 'rgba(255, 255, 255, 0.14)',
   paddingX = 12,
   paddingY = 6,
-  borderRadius = 8,
+  borderRadius = 9,
   leadingChevron = false,
 }: LabelOptions): THREE.Sprite => {
   const fontSize = 36;
@@ -111,7 +250,6 @@ const createLabelSprite = ({
   ctx.font = font;
 
   if (backgroundColor) {
-    ctx.fillStyle = backgroundColor;
     const r = Math.min(borderRadius, width / 2, height / 2);
     ctx.beginPath();
     ctx.moveTo(r, 0);
@@ -124,7 +262,14 @@ const createLabelSprite = ({
     ctx.lineTo(0, r);
     ctx.quadraticCurveTo(0, 0, r, 0);
     ctx.closePath();
+    ctx.fillStyle = backgroundColor;
     ctx.fill();
+
+    if (borderColor) {
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
   }
 
   ctx.fillStyle = color;
@@ -169,32 +314,41 @@ const resolveNodeVisual = (node: GraphNode, colorMode: ColorMode) => {
   const isCollapsed = Boolean(node.isCollapsed);
   const status = node.status;
 
+  let archetype: SpotArchetype = 'file';
   let colorHex = '#00ffcc';
-  let glowSize = 10;
+  let glowSize = 11;
 
   if (isRoot) {
+    archetype = 'root';
     colorHex = '#ffc832';
     glowSize = 28;
   } else if (isCollapsed) {
+    archetype = 'collapsed';
     colorHex = '#ff6432';
-    glowSize = 20;
+    glowSize = 21;
   } else if (colorMode !== 'structure' && !isDir && node.customColor) {
+    archetype = status ? 'active' : 'file';
     colorHex = node.customColor;
-    glowSize = 11 + (node.sizeBoost || 0);
-    if (status) glowSize += 2;
+    glowSize = 12 + (node.sizeBoost || 0);
+    if (status) glowSize += 3;
   } else if (status === 'A') {
+    archetype = isDir ? 'dir' : 'active';
     colorHex = '#4ade80';
-    glowSize = isDir ? 20 : 14;
+    glowSize = isDir ? 20 : 15;
   } else if (status === 'M') {
+    archetype = isDir ? 'dir' : 'active';
     colorHex = '#fbbf24';
-    glowSize = isDir ? 20 : 14;
+    glowSize = isDir ? 20 : 15;
   } else if (status === 'R') {
+    archetype = isDir ? 'dir' : 'active';
     colorHex = '#60a5fa';
-    glowSize = isDir ? 20 : 14;
+    glowSize = isDir ? 20 : 15;
   } else if (status === 'D') {
+    archetype = isDir ? 'dir' : 'active';
     colorHex = '#f87171';
-    glowSize = isDir ? 20 : 14;
+    glowSize = isDir ? 20 : 15;
   } else if (isDir) {
+    archetype = 'dir';
     colorHex = colorMode === 'structure' ? '#b200ff' : '#7c3aed';
     glowSize = 18;
   }
@@ -206,8 +360,23 @@ const resolveNodeVisual = (node: GraphNode, colorMode: ColorMode) => {
       ? `${node.hiddenCount} hidden`
       : 'collapsed'
     : '';
+  const labelBorder = isRoot
+    ? 'rgba(255, 200, 50, 0.38)'
+    : isDir
+      ? 'rgba(178, 0, 255, 0.34)'
+      : 'rgba(0, 255, 204, 0.24)';
 
-  return { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText };
+  return {
+    isRoot,
+    isDir,
+    isCollapsed,
+    archetype,
+    colorHex,
+    glowSize,
+    displayName,
+    hintText,
+    labelBorder,
+  };
 };
 
 export const Scene: React.FC<SceneProps> = ({
@@ -223,6 +392,7 @@ export const Scene: React.FC<SceneProps> = ({
   onNodeClick,
   onNodeHover,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const fgRef = useRef<ForceGraphMethods<GraphNode, GraphLink> | undefined>(undefined);
   const hasZoomedRef = useRef(false);
   const totalNodesRef = useRef(0);
@@ -230,8 +400,39 @@ export const Scene: React.FC<SceneProps> = ({
   const pulseStartMapRef = useRef<Map<string, number>>(new Map());
   const pulseRafRef = useRef<number | null>(null);
 
+  const [viewport, setViewport] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
+
   totalNodesRef.current = data?.nodes?.length || 0;
   colorModeRef.current = colorMode;
+
+  // Keep WebGL renderer & camera aspect synced when maximizing or resizing the window
+  useEffect(() => {
+    const updateSize = () => {
+      const el = containerRef.current;
+      const width = el ? Math.max(1, el.clientWidth) : window.innerWidth;
+      const height = el ? Math.max(1, el.clientHeight) : window.innerHeight;
+      setViewport((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height }
+      );
+    };
+
+    updateSize();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      observer = new ResizeObserver(updateSize);
+      observer.observe(containerRef.current);
+    }
+    window.addEventListener('resize', updateSize);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, []);
 
   // Only auto-fit camera when switching to a newly loaded repository
   useEffect(() => {
@@ -254,13 +455,22 @@ export const Scene: React.FC<SceneProps> = ({
   computeLabelVisibleRef.current = computeLabelVisible;
 
   const createNodeObject = useCallback((node: GraphNode) => {
-    const { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText } =
-      resolveNodeVisual(node, colorModeRef.current);
+    const {
+      isRoot,
+      isDir,
+      isCollapsed,
+      archetype,
+      colorHex,
+      glowSize,
+      displayName,
+      hintText,
+      labelBorder,
+    } = resolveNodeVisual(node, colorModeRef.current);
     const isFaded = Boolean(node.isFaded);
 
     const group = new THREE.Group();
 
-    const glow = new THREE.Sprite(getGlowMaterial(colorHex, isFaded));
+    const glow = new THREE.Sprite(getSpotMaterial(archetype, colorHex, isFaded));
     glow.name = 'glow';
     glow.scale.set(glowSize, glowSize, 1);
     glow.userData.baseSize = glowSize;
@@ -268,28 +478,30 @@ export const Scene: React.FC<SceneProps> = ({
 
     const label = createLabelSprite({
       text: displayName,
-      textHeight: isRoot ? 6 : isDir ? 4.5 : 3.5,
-      color: isRoot ? '#ffc832' : isDir ? '#d4a0ff' : '#a0f0e0',
+      textHeight: isRoot ? 5.2 : isDir ? 3.8 : 2.9,
+      color: isRoot ? '#ffc832' : isDir ? '#d8b4fe' : '#a7f3d0',
       fontWeight: isRoot || isDir ? '600' : '400',
+      borderColor: labelBorder,
     });
     label.name = 'label';
-    label.position.set(0, -(glowSize / 2 + 3), 0);
-    label.material.opacity = isFaded ? 0.15 : 1.0;
+    label.position.set(0, -(glowSize / 2 + 2.8), 0);
+    label.material.opacity = isFaded ? 0.14 : 1.0;
     label.visible = computeLabelVisibleRef.current(node, totalNodesRef.current);
     group.add(label);
 
     if (isCollapsed) {
       const hint = createLabelSprite({
         text: hintText,
-        textHeight: 2.5,
-        color: '#ff8855',
-        backgroundColor: 'rgba(0,0,0,0.55)',
+        textHeight: 2.3,
+        color: '#ff9666',
+        backgroundColor: 'rgba(6, 8, 14, 0.78)',
+        borderColor: 'rgba(255, 100, 50, 0.35)',
         paddingX: 8,
         paddingY: 4,
         leadingChevron: true,
       });
       hint.name = 'hint';
-      hint.position.set(0, -(glowSize / 2 + 7), 0);
+      hint.position.set(0, -(glowSize / 2 + 6.4), 0);
       group.add(hint);
     }
 
@@ -307,14 +519,23 @@ export const Scene: React.FC<SceneProps> = ({
       const group = node.__threeObj as THREE.Group | undefined;
       if (!group) continue;
 
-      const { isRoot, isDir, isCollapsed, colorHex, glowSize, displayName, hintText } =
-        resolveNodeVisual(node, colorMode);
+      const {
+        isRoot,
+        isDir,
+        isCollapsed,
+        archetype,
+        colorHex,
+        glowSize,
+        displayName,
+        hintText,
+        labelBorder,
+      } = resolveNodeVisual(node, colorMode);
       const isFaded = Boolean(node.isFaded);
-      const targetOpacity = isFaded ? 0.15 : 1.0;
+      const targetOpacity = isFaded ? 0.14 : 1.0;
 
       const glow = group.getObjectByName('glow') as THREE.Sprite | undefined;
       if (glow) {
-        const nextMat = getGlowMaterial(colorHex, isFaded);
+        const nextMat = getSpotMaterial(archetype, colorHex, isFaded);
         if (glow.material !== nextMat) glow.material = nextMat;
         glow.userData.baseSize = glowSize;
         if (!pulseStartMapRef.current.has(node.id) && glow.scale.x !== glowSize) {
@@ -329,12 +550,13 @@ export const Scene: React.FC<SceneProps> = ({
           disposeThreeObject(oldLabel);
           const nextLabel = createLabelSprite({
             text: displayName,
-            textHeight: isRoot ? 6 : isDir ? 4.5 : 3.5,
-            color: isRoot ? '#ffc832' : isDir ? '#d4a0ff' : '#a0f0e0',
+            textHeight: isRoot ? 5.2 : isDir ? 3.8 : 2.9,
+            color: isRoot ? '#ffc832' : isDir ? '#d8b4fe' : '#a7f3d0',
             fontWeight: isRoot || isDir ? '600' : '400',
+            borderColor: labelBorder,
           });
           nextLabel.name = 'label';
-          nextLabel.position.set(0, -(glowSize / 2 + 3), 0);
+          nextLabel.position.set(0, -(glowSize / 2 + 2.8), 0);
           nextLabel.material.opacity = targetOpacity;
           nextLabel.visible = computeLabelVisible(node, totalNodes);
           group.add(nextLabel);
@@ -354,15 +576,16 @@ export const Scene: React.FC<SceneProps> = ({
         }
         const newHint = createLabelSprite({
           text: hintText,
-          textHeight: 2.5,
-          color: '#ff8855',
-          backgroundColor: 'rgba(0,0,0,0.55)',
+          textHeight: 2.3,
+          color: '#ff9666',
+          backgroundColor: 'rgba(6, 8, 14, 0.78)',
+          borderColor: 'rgba(255, 100, 50, 0.35)',
           paddingX: 8,
           paddingY: 4,
           leadingChevron: true,
         });
         newHint.name = 'hint';
-        newHint.position.set(0, -(glowSize / 2 + 7), 0);
+        newHint.position.set(0, -(glowSize / 2 + 6.4), 0);
         group.add(newHint);
       } else if (!isCollapsed && hint) {
         group.remove(hint);
@@ -416,7 +639,6 @@ export const Scene: React.FC<SceneProps> = ({
         } else {
           hasActive = true;
           const progress = elapsed / durationMs;
-          // Sharp pop up followed by smooth exponential decay
           const boost = Math.sin(progress * Math.PI) * (1 - progress * 0.4) * 0.85;
           const s = baseSize * (1 + boost);
           if (glow) glow.scale.set(s, s, 1);
@@ -464,11 +686,16 @@ export const Scene: React.FC<SceneProps> = ({
 
   const getLinkColor = useCallback((link: GraphLink) => {
     const targetStatus = typeof link.target === 'object' ? link.target?.status : null;
-    if (targetStatus === 'A') return 'rgba(74, 222, 128, 0.75)';
-    if (targetStatus === 'M') return 'rgba(251, 191, 36, 0.75)';
-    if (targetStatus === 'R') return 'rgba(96, 165, 250, 0.75)';
-    if (targetStatus === 'D') return 'rgba(248, 113, 113, 0.75)';
-    return 'rgba(0, 255, 204, 0.25)';
+    if (targetStatus === 'A') return 'rgba(74, 222, 128, 0.8)';
+    if (targetStatus === 'M') return 'rgba(251, 191, 36, 0.8)';
+    if (targetStatus === 'R') return 'rgba(96, 165, 250, 0.8)';
+    if (targetStatus === 'D') return 'rgba(248, 113, 113, 0.8)';
+    return 'rgba(0, 255, 204, 0.22)';
+  }, []);
+
+  const getLinkWidth = useCallback((link: GraphLink) => {
+    const targetStatus = typeof link.target === 'object' ? link.target?.status : null;
+    return targetStatus ? 1.8 : 0.9;
   }, []);
 
   const getLinkParticles = useCallback((link: GraphLink) => {
@@ -493,27 +720,41 @@ export const Scene: React.FC<SceneProps> = ({
   }, []);
 
   return (
-    <ForceGraph3D<GraphNodeData, GraphLinkData>
-      ref={fgRef}
-      graphData={data}
-      nodeLabel=""
-      backgroundColor="rgba(0,0,0,0)"
-      d3AlphaDecay={0.08}
-      d3VelocityDecay={0.55}
-      cooldownTime={3500}
-      nodeThreeObject={createNodeObject}
-      nodeThreeObjectExtend={false}
-      linkWidth={1.5}
-      linkOpacity={0.35}
-      linkColor={getLinkColor}
-      linkDirectionalParticles={getLinkParticles}
-      linkDirectionalParticleWidth={1.8}
-      linkDirectionalParticleSpeed={0.006}
-      linkDirectionalParticleColor={getLinkParticleColor}
-      onNodeClick={onNodeClick}
-      onNodeHover={onNodeHover}
-      enableNodeDrag={true}
-      onEngineStop={handleEngineStop}
-    />
+    <div
+      ref={containerRef}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+      }}
+    >
+      <ForceGraph3D<GraphNodeData, GraphLinkData>
+        ref={fgRef}
+        width={viewport.width}
+        height={viewport.height}
+        showNavInfo={false}
+        graphData={data}
+        nodeLabel=""
+        backgroundColor="rgba(0,0,0,0)"
+        d3AlphaDecay={0.08}
+        d3VelocityDecay={0.55}
+        cooldownTime={3500}
+        nodeThreeObject={createNodeObject}
+        nodeThreeObjectExtend={false}
+        linkWidth={getLinkWidth}
+        linkOpacity={0.32}
+        linkColor={getLinkColor}
+        linkDirectionalParticles={getLinkParticles}
+        linkDirectionalParticleWidth={1.8}
+        linkDirectionalParticleSpeed={0.006}
+        linkDirectionalParticleColor={getLinkParticleColor}
+        onNodeClick={onNodeClick}
+        onNodeHover={onNodeHover}
+        enableNodeDrag={true}
+        onEngineStop={handleEngineStop}
+      />
+    </div>
   );
 };

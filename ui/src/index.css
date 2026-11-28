@@ -310,8 +310,10 @@ body, html {
 .panel-top-hud {
   position: absolute;
   top: var(--space-3);
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
   z-index: 12;
   display: flex;
   flex-direction: row;
@@ -562,13 +564,21 @@ summary:hover {
   gap: 10px;
 }
 
-.panel-bottom {
+.panel-bottom-wrap {
   position: absolute;
   bottom: var(--space-3);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(940px, calc(100vw - 32px));
+  left: 0;
+  right: 0;
   z-index: 15;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.panel-bottom {
+  width: min(940px, 100%);
+  pointer-events: auto;
   flex-direction: row;
   padding: 14px 20px;
 }
@@ -659,14 +669,16 @@ summary:hover {
     bottom: 126px;
     left: 12px;
     right: 12px;
-    transform: none;
     max-width: none;
     border-radius: var(--radius-lg);
   }
 
-  .panel-bottom {
+  .panel-bottom-wrap {
     bottom: 12px;
-    width: calc(100vw - 24px);
+    padding: 0 12px;
+  }
+
+  .panel-bottom {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
