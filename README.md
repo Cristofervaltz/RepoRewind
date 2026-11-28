@@ -20,10 +20,11 @@
 ## Features
 
 ### 3D Architecture Graph
-- **Stable Force Physics**: Preserves node coordinates across timeline jumps so branches grow and shrink smoothly without layout resets.
-- **Collapsible Folders**: Click any directory node to collapse or expand it with an inline hidden-item counter.
-- **Visual Lenses**: Switch between `Structure`, `Languages`, `Hotspots (Churn)`, and `Authors (Bus Factor)` color modes.
-- **Commit Pulse**: Emits directional link particles and glow pulses toward modified files during timeline playback.
+- **Stable Force Physics & Distance LOD**: Preserves node coordinates across timeline jumps and scales spots and labels dynamically by camera distance (`Labels: Auto / Off / All`).
+- **Node Pinning & Branch Anchoring**: Drag any node to pin it in 3D space (persisted per repository in `localStorage`), or right-click any node/folder for the context menu (`Pin/Unpin`, `Pin/Unpin Branch`, `Collapse/Expand`, `Inspect File`, `Focus Camera`).
+- **3D Architecture Studio & Viewport Toolbar**: Switch live between `Galaxy`, `Radial`, `Top-Down`, and `Left-Right` layouts; tune `Cluster Spread`, `Branch Length`, `Spot Scale`, and `Link Brightness`; freeze/resume physics; zoom/fit camera; and `Pin All` / `Unpin All`.
+- **Collapsible Folders & Inspector**: Click any directory node to collapse or expand it with an inline hidden-item counter; collapse the left inspector panel for full-screen 3D navigation or jump to nodes from the search dropdown.
+- **Visual Lenses & Commit Pulse**: Switch between `Structure`, `Languages`, `Hotspots (Churn)`, and `Authors (Bus Factor)` color modes, with directional link particles and glow pulses toward modified files during playback.
 
 ### Timeline & Architecture Compare
 - **Scrubbing & Speeds**: Activity sparkline, clickable branch/tag markers, commit counter, playback speeds (`0.5x` to `5x`), and keyboard shortcuts.
@@ -79,9 +80,10 @@ npm start -- .
 
 ## Controls
 
-- **Drag / Scroll**: Rotate and zoom the 3D graph.
+- **Orbit / Pan / Zoom**: Left-drag background to orbit, right-drag background to pan, scroll wheel to zoom (or use the bottom-right camera toolbar).
+- **Drag / Right-Click Node**: Drag any node to move and pin it in place (`Pin Drag`), or right-click a node for pin, branch-pin, collapse, inspect, and focus actions.
 - **Click Folders / Files**: Collapse directories or open diffs, full source files, and per-file history.
-- **Shortcuts**: `Space` play/pause, `Left` / `Right` step commits, `/` or `Ctrl+K` focus search, `Enter` in search fly camera to match, `Esc` close or clear.
+- **Shortcuts**: `Space` play/pause, `Left` / `Right` step commits, `F` fit repository in view, `/` or `Ctrl+K` focus search, `Enter` in search fly camera to match, `Esc` close menu/panel or clear search.
 - **Checkout This Commit**: Safely switches a clean working tree (`git status --porcelain`) to a commit in detached HEAD, with a one-click return button to the original branch.
 
 ---
