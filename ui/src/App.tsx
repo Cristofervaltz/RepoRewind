@@ -1,18 +1,32 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { motion } from 'framer-motion';
-import { Crosshair, FolderOpen, Search, X } from 'lucide-react';
+import {
+  Crosshair,
+  FileCode,
+  Folder,
+  FolderOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pin,
+  Search,
+  X,
+} from 'lucide-react';
 import { Scene } from './Scene';
 import { useWebLLM } from './hooks/useWebLLM';
 import { CheckoutModal } from './components/CheckoutModal';
 import { CommitInspector, type CompareSummary } from './components/CommitInspector';
+import { ControlsHelpPopover } from './components/ControlsHelpPopover';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileViewer, type FileHistoryEntry } from './components/FileViewer';
 import { HoverTooltip } from './components/HoverTooltip';
 import { LandingView } from './components/LandingView';
 import { Legend } from './components/Legend';
+import { NodeContextMenu, type NodeContextMenuState } from './components/NodeContextMenu';
+import { SceneSettingsPanel } from './components/SceneSettingsPanel';
 import { TimelineBar } from './components/TimelineBar';
 import { ToastContainer } from './components/Toast';
 import { TopHudBar } from './components/TopHudBar';
+import { ViewportToolbar } from './components/ViewportToolbar';
 import type {
   AiSettings,
   CheckoutState,
@@ -24,9 +38,11 @@ import type {
   GraphLink,
   GraphNode,
   LabelMode,
+  NodePosition,
   PlaybackSpeed,
   RecentRepo,
   RepoHistoryResponse,
+  SceneSettings,
   ToastItem,
 } from './types';
 import {
@@ -41,6 +57,18 @@ import './index.css';
 const CHECKPOINT_STRIDE = 32;
 const RECENT_REPOS_KEY = 'reporewind_recent_repos_v1';
 const AI_SETTINGS_KEY = 'reporewind_ai_settings_v1';
+const SCENE_SETTINGS_KEY = 'reporewind_scene_settings_v1';
+const PINS_KEY_PREFIX = 'reporewind_pins_v1:';
+
+const DEFAULT_SCENE_SETTINGS: SceneSettings = {
+  layoutMode: 'free',
+  pinOnDrag: true,
+  freezePhysics: false,
+  spread: 34,
+  linkDistance: 18,
+  nodeScale: 1.0,
+  linkOpacity: 0.58,
+};
 
 const DEFAULT_AI_SETTINGS: AiSettings = {
   provider: 'webgpu',
@@ -49,6 +77,63 @@ const DEFAULT_AI_SETTINGS: AiSettings = {
   openaiUrl: 'https://api.openai.com/v1',
   openaiModel: 'gpt-4o-mini',
   openaiKey: '',
+};
+
+const loadSceneSettings = (): SceneSettings => {
+  try {
+    const raw = localStorage.getItem(SCENE_SETTINGS_KEY);
+    if (!raw) return DEFAULT_SCENE_SETTINGS;
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_SCENE_SETTINGS,
+      ...parsed,
+    };
+  } catch {
+    return DEFAULT_SCENE_SETTINGS;
+  }
+};
+
+const loadPinsForRepo = (repo: string): Record<string, NodePosition> => {
+  if (!repo) return {};
+  try {
+    const raw = localStorage.getItem(`${PINS_KEY_PREFIX}${repo}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const clean: Record<string, NodePosition> = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      if (value && typeof value === 'object') {
+        const candidate = value as Partial<NodePosition>;
+        if (
+          typeof candidate.x === 'number' &&
+          Number.isFinite(candidate.x) &&
+          typeof candidate.y === 'number' &&
+          Number.isFinite(candidate.y) &&
+          typeof candidate.z === 'number' &&
+          Number.isFinite(candidate.z)
+        ) {
+          clean[id] = { x: candidate.x, y: candidate.y, z: candidate.z };
+        }
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+};
+
+const savePinsForRepo = (repo: string, pins: Record<string, NodePosition>) => {
+  if (!repo) return;
+  try {
+    const key = `${PINS_KEY_PREFIX}${repo}`;
+    if (Object.keys(pins).length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(pins));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
 };
 
 const loadRecentRepos = (): RecentRepo[] => {
@@ -134,12 +219,23 @@ const App = () => {
   const [repoKey, setRepoKey] = useState('initial');
   const [showLegend, setShowLegend] = useState(true);
 
-  // 3D visualization controls
+  // 3D visualization & Studio controls
   const [colorMode, setColorMode] = useState<ColorMode>('structure');
   const [labelMode, setLabelMode] = useState<LabelMode>('auto');
+  const [sceneSettings, setSceneSettings] = useState<SceneSettings>(loadSceneSettings);
+  const [pinnedPositions, setPinnedPositions] = useState<Record<string, NodePosition>>({});
   const [commitPulse, setCommitPulse] = useState(true);
   const [pulseSeq, setPulseSeq] = useState(0);
   const [focusRequest, setFocusRequest] = useState<{ nodeId: string; seq: number } | null>(null);
+  const [cameraAction, setCameraAction] = useState<{
+    type: 'fit' | 'zoomIn' | 'zoomOut';
+    seq: number;
+  } | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<NodeContextMenuState | null>(null);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [compareState, setCompareState] = useState<CompareState>({
     enabled: false,
     idxA: 0,
@@ -287,6 +383,10 @@ const App = () => {
     graphNodesCache.current.clear();
     graphLinksCache.current.clear();
     setCollapsedDirs(new Set());
+    setPinnedPositions({});
+    setContextMenu(null);
+    setIsStudioOpen(false);
+    setIsHelpOpen(false);
     setSelectedFile(null);
     setHoverNode(null);
     setStory('');
@@ -309,9 +409,11 @@ const App = () => {
           idxA: Math.max(0, latestIdx - Math.min(20, latestIdx)),
           idxB: latestIdx,
         });
-        if (data.repoName) setRepoName(data.repoName);
+        const nextRepoName = data.repoName || 'Repository';
+        setRepoName(nextRepoName);
+        setPinnedPositions(loadPinsForRepo(nextRepoName));
         if (data.checkoutState) setCheckoutState(data.checkoutState);
-        setRepoKey(`${data.repoName || 'repo'}:${data.commits[0]?.hash || ''}:${Date.now()}`);
+        setRepoKey(`${nextRepoName}:${data.commits[0]?.hash || ''}:${Date.now()}`);
         setBrowseError(null);
         setIsAnalyzed(true);
       } else {
@@ -320,6 +422,12 @@ const App = () => {
     },
     [resetGraphCaches, showToast]
   );
+
+  // Persist user-pinned 3D node positions per repository
+  useEffect(() => {
+    if (!isAnalyzed || !repoName) return;
+    savePinsForRepo(repoName, pinnedPositions);
+  }, [isAnalyzed, repoName, pinnedPositions]);
 
   useEffect(() => {
     fetch('/api/history')
@@ -400,21 +508,31 @@ const App = () => {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
+        setIsSidebarOpen(true);
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
         return;
       }
 
       if (isEditable) {
         if (e.key === 'Escape') {
           target?.blur();
+          setIsSearchFocused(false);
         }
         return;
       }
 
       if (e.key === '/') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setIsSidebarOpen(true);
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+        });
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setCameraAction((prev) => ({ type: 'fit', seq: (prev?.seq || 0) + 1 }));
       } else if (e.code === 'Space') {
         e.preventDefault();
         setIsPlaying((prev) => !prev);
@@ -427,7 +545,12 @@ const App = () => {
         setIsPlaying(false);
         setCurrentCommitIdx((prev) => Math.min(Math.max(0, commits.length - 1), prev + 1));
       } else if (e.key === 'Escape') {
-        if (checkoutConfirm) {
+        if (contextMenu) {
+          setContextMenu(null);
+        } else if (isStudioOpen || isHelpOpen) {
+          setIsStudioOpen(false);
+          setIsHelpOpen(false);
+        } else if (checkoutConfirm) {
           setCheckoutConfirm(null);
         } else if (checkoutResult) {
           setCheckoutResult(null);
@@ -446,6 +569,9 @@ const App = () => {
   }, [
     isAnalyzed,
     commits.length,
+    contextMenu,
+    isStudioOpen,
+    isHelpOpen,
     checkoutConfirm,
     checkoutResult,
     selectedFile,
@@ -626,16 +752,18 @@ const App = () => {
     return { churnMap, authorMap, maxChurn, topAuthors };
   }, [commits, deferredCommitIdx, compareState.enabled, compareState.idxA, compareState.idxB]);
 
-  const { graphData, compareSummary, activeFilesList, firstSearchMatchId, matchCount } = useMemo(() => {
-    if (commits.length === 0 || fileCheckpoints.length === 0) {
-      return {
-        graphData: { nodes: [], links: [] },
-        compareSummary: null as CompareSummary | null,
-        activeFilesList: [] as string[],
-        firstSearchMatchId: null as string | null,
-        matchCount: 0,
-      };
-    }
+  const { graphData, compareSummary, activeFilesList, firstSearchMatchId, matchCount, searchMatches } =
+    useMemo(() => {
+      if (commits.length === 0 || fileCheckpoints.length === 0) {
+        return {
+          graphData: { nodes: [], links: [] },
+          compareSummary: null as CompareSummary | null,
+          activeFilesList: [] as string[],
+          firstSearchMatchId: null as string | null,
+          matchCount: 0,
+          searchMatches: [] as { id: string; name: string; group: number }[],
+        };
+      }
 
     const clampedIdx = Math.max(0, Math.min(deferredCommitIdx, commits.length - 1));
     const changeStatusMap = new Map<string, string>();
@@ -751,6 +879,7 @@ const App = () => {
     };
 
     const matchedPaths = new Set<string>();
+    const allMatchedNodes: { id: string; name: string; group: number }[] = [];
     let firstMatch: string | null = null;
     let directMatches = 0;
 
@@ -762,7 +891,7 @@ const App = () => {
           (node.name.toLowerCase().includes(lowerQuery) || id.toLowerCase().includes(lowerQuery))
         ) {
           directMatches++;
-          if (!firstMatch) firstMatch = id;
+          allMatchedNodes.push({ id, name: node.name, group: node.group });
           let current = id;
           while (current) {
             matchedPaths.add(current);
@@ -770,7 +899,18 @@ const App = () => {
           }
         }
       });
+
+      allMatchedNodes.sort((a, b) => {
+        const aNameHit = a.name.toLowerCase().includes(lowerQuery) ? 0 : 1;
+        const bNameHit = b.name.toLowerCase().includes(lowerQuery) ? 0 : 1;
+        if (aNameHit !== bNameHit) return aNameHit - bNameHit;
+        if (a.group !== b.group) return a.group - b.group;
+        return a.id.length - b.id.length || a.id.localeCompare(b.id);
+      });
+      firstMatch = allMatchedNodes[0]?.id || null;
     }
+
+    const topSearchMatches = allMatchedNodes.slice(0, 10);
 
     const isMatched = (nodeId: string): boolean => {
       if (!deferredSearchQuery) return true;
@@ -802,6 +942,19 @@ const App = () => {
         graphNode.hiddenCount = hiddenCountMap.get(id) || 0;
         graphNode.isFaded = !isMatched(id);
         graphNode.status = changeStatusMap.get(id) || null;
+
+        const pinPos = pinnedPositions[id];
+        if (pinPos) {
+          graphNode.fx = pinPos.x;
+          graphNode.fy = pinPos.y;
+          graphNode.fz = pinPos.z;
+          graphNode.isPinned = true;
+        } else {
+          delete graphNode.fx;
+          delete graphNode.fy;
+          delete graphNode.fz;
+          graphNode.isPinned = false;
+        }
 
         if (node.group === 2) {
           const lang = getLanguageForPath(id);
@@ -864,11 +1017,13 @@ const App = () => {
       activeFilesList: [...filesToRender].sort(),
       firstSearchMatchId: firstMatch,
       matchCount: directMatches,
+      searchMatches: topSearchMatches,
     };
   }, [
     commits,
     deferredCommitIdx,
     collapsedDirs,
+    pinnedPositions,
     repoName,
     deferredSearchQuery,
     fileCheckpoints,
@@ -996,8 +1151,162 @@ const App = () => {
     }
   };
 
+  const pinnedCount = useMemo(() => Object.keys(pinnedPositions).length, [pinnedPositions]);
+
+  const handleChangeSceneSettings = useCallback((next: SceneSettings) => {
+    setSceneSettings(next);
+    try {
+      localStorage.setItem(SCENE_SETTINGS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const handleNodeDragEnd = useCallback((nodeId: string, pos: NodePosition) => {
+    setPinnedPositions((prev) => ({
+      ...prev,
+      [nodeId]: { x: pos.x, y: pos.y, z: pos.z },
+    }));
+  }, []);
+
+  const handleNodeContextMenu = useCallback((node: GraphNode, x: number, y: number) => {
+    setContextMenu({ node, x, y });
+  }, []);
+
+  const handleTogglePin = useCallback(
+    (node: GraphNode) => {
+      const wasPinned = Boolean(pinnedPositions[node.id]);
+      if (wasPinned) {
+        setPinnedPositions((prev) => {
+          const next = { ...prev };
+          delete next[node.id];
+          return next;
+        });
+        showToast(`Unpinned "${node.name}".`, 'info');
+        return;
+      }
+
+      const cached = graphNodesCache.current.get(node.id);
+      const x = node.x ?? cached?.x ?? 0;
+      const y = node.y ?? cached?.y ?? 0;
+      const z = node.z ?? cached?.z ?? 0;
+      setPinnedPositions((prev) => ({
+        ...prev,
+        [node.id]: { x, y, z },
+      }));
+      showToast(`Pinned "${node.name}" at its current 3D position.`, 'success');
+    },
+    [pinnedPositions, showToast]
+  );
+
+  const handlePinBranch = useCallback(
+    (node: GraphNode) => {
+      const additions: Record<string, NodePosition> = {};
+      let count = 0;
+      for (const n of graphData.nodes) {
+        if (node.id === 'ROOT' || n.id === node.id || n.id.startsWith(`${node.id}/`)) {
+          const cached = graphNodesCache.current.get(n.id);
+          const x = n.x ?? cached?.x ?? 0;
+          const y = n.y ?? cached?.y ?? 0;
+          const z = n.z ?? cached?.z ?? 0;
+          additions[n.id] = { x, y, z };
+          count++;
+        }
+      }
+      if (count > 0) {
+        setPinnedPositions((prev) => ({ ...prev, ...additions }));
+        showToast(`Pinned ${count} node(s) in "${node.name}".`, 'success');
+      }
+    },
+    [graphData.nodes, showToast]
+  );
+
+  const handleUnpinBranch = useCallback(
+    (node: GraphNode) => {
+      let removed = 0;
+      const next: Record<string, NodePosition> = {};
+      for (const [id, pos] of Object.entries(pinnedPositions)) {
+        if (node.id === 'ROOT' || id === node.id || id.startsWith(`${node.id}/`)) {
+          removed++;
+        } else {
+          next[id] = pos;
+        }
+      }
+      if (removed > 0) {
+        setPinnedPositions(next);
+        showToast(`Unpinned ${removed} node(s) in "${node.name}".`, 'info');
+      }
+    },
+    [pinnedPositions, showToast]
+  );
+
+  const handlePinAllVisible = useCallback(() => {
+    const additions: Record<string, NodePosition> = {};
+    for (const n of graphData.nodes) {
+      const cached = graphNodesCache.current.get(n.id);
+      additions[n.id] = {
+        x: n.x ?? cached?.x ?? 0,
+        y: n.y ?? cached?.y ?? 0,
+        z: n.z ?? cached?.z ?? 0,
+      };
+    }
+    setPinnedPositions((prev) => ({ ...prev, ...additions }));
+    showToast(`Pinned all ${graphData.nodes.length} visible node(s).`, 'success');
+  }, [graphData.nodes, showToast]);
+
+  const handleUnpinAll = useCallback(() => {
+    setPinnedPositions({});
+    showToast('Cleared all pinned node positions.', 'info');
+  }, [showToast]);
+
+  const handleFitCamera = useCallback(() => {
+    setCameraAction((prev) => ({ type: 'fit', seq: (prev?.seq || 0) + 1 }));
+  }, []);
+
+  const expandAncestors = useCallback((nodeId: string) => {
+    if (!nodeId || nodeId === 'ROOT') return;
+    const parts = nodeId.split('/');
+    if (parts.length <= 1) return;
+    setCollapsedDirs((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      let acc = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        acc = acc ? `${acc}/${parts[i]}` : parts[i];
+        if (next.has(acc)) {
+          next.delete(acc);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const revealAndFocusNode = useCallback(
+    (nodeId: string, inspectIfFile: boolean) => {
+      expandAncestors(nodeId);
+      setIsSearchFocused(false);
+      searchInputRef.current?.blur();
+      setFocusRequest((prev) => ({ nodeId, seq: (prev?.seq || 0) + 1 }));
+
+      if (inspectIfFile && currentCommit) {
+        if (compareState.enabled) {
+          const targetCommit = commits[compareState.idxB];
+          if (targetCommit) {
+            fetchFileInspection(nodeId, targetCommit, false, false);
+          }
+        } else {
+          const ch = currentCommit.changes.find((c) => c.path === nodeId);
+          fetchFileInspection(nodeId, currentCommit, Boolean(ch), ch?.status === 'D');
+        }
+      }
+    },
+    [expandAncestors, currentCommit, compareState.enabled, compareState.idxB, commits, fetchFileInspection]
+  );
+
   const handleSelectFileFromInspector = (filePath: string, status: string) => {
     if (!currentCommit) return;
+    expandAncestors(filePath);
     if (compareState.enabled) {
       const targetCommit =
         status === 'D' ? commits[compareState.idxA] : commits[compareState.idxB];
@@ -1216,14 +1525,18 @@ const App = () => {
               repoKey={repoKey}
               colorMode={compareState.enabled ? 'structure' : colorMode}
               labelMode={labelMode}
+              sceneSettings={sceneSettings}
               commitPulse={commitPulse}
               pulseSeq={pulseSeq}
               focusRequest={focusRequest}
+              cameraAction={cameraAction}
               hasSearchQuery={Boolean(deferredSearchQuery)}
               selectedFile={selectedFile}
               hoveredNodeId={hoverNode?.id || null}
               onNodeClick={handleNodeClick}
               onNodeHover={setHoverNode}
+              onNodeDragEnd={handleNodeDragEnd}
+              onNodeContextMenu={handleNodeContextMenu}
             />
 
             <CheckoutModal
@@ -1256,120 +1569,253 @@ const App = () => {
             }
             isRecording={isRecording}
             onToggleRecord={handleToggleRecord}
+            layoutClass={!isSidebarOpen ? 'sidebar-collapsed' : selectedFile ? 'sidebar-wide' : ''}
           />
 
           <HoverTooltip tooltipRef={tooltipRef} hoverNode={hoverNode} />
 
           <Legend
-            showLegend={showLegend}
+            showLegend={showLegend && !isStudioOpen && !isHelpOpen}
             colorMode={colorMode}
             compareEnabled={compareState.enabled}
             topAuthors={repoMetrics.topAuthors}
-            onShow={() => setShowLegend(true)}
+            onShow={() => {
+              setShowLegend(true);
+              setIsStudioOpen(false);
+              setIsHelpOpen(false);
+            }}
             onHide={() => setShowLegend(false)}
           />
 
-          {/* Left Info Panel */}
-          <motion.div
-            initial={{ opacity: 0, x: -50 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.7 }}
-            className={`glass-panel panel-left ${selectedFile ? 'wide' : ''}`}
-          >
-            <div className="flex-between">
-              <h1 className="brand-title" style={{ fontSize: '1.45rem', marginBottom: 0 }}>
-                RepoRewind
-              </h1>
-              <button
-                className="btn-icon"
-                onClick={() => {
-                  setIsPlaying(false);
-                  setIsAnalyzed(false);
-                }}
-                title="Select a different repository"
-              >
-                <FolderOpen size={18} />
-              </button>
-            </div>
+          <ViewportToolbar
+            pinOnDrag={sceneSettings.pinOnDrag}
+            pinnedCount={pinnedCount}
+            freezePhysics={sceneSettings.freezePhysics}
+            isStudioOpen={isStudioOpen}
+            isHelpOpen={isHelpOpen}
+            onTogglePinOnDrag={() =>
+              handleChangeSceneSettings({
+                ...sceneSettings,
+                pinOnDrag: !sceneSettings.pinOnDrag,
+              })
+            }
+            onUnpinAll={handleUnpinAll}
+            onToggleFreeze={() =>
+              handleChangeSceneSettings({
+                ...sceneSettings,
+                freezePhysics: !sceneSettings.freezePhysics,
+              })
+            }
+            onFitCamera={handleFitCamera}
+            onZoomIn={() =>
+              setCameraAction((prev) => ({ type: 'zoomIn', seq: (prev?.seq || 0) + 1 }))
+            }
+            onZoomOut={() =>
+              setCameraAction((prev) => ({ type: 'zoomOut', seq: (prev?.seq || 0) + 1 }))
+            }
+            onToggleStudio={() => {
+              setIsStudioOpen((prev) => !prev);
+              setIsHelpOpen(false);
+            }}
+            onToggleHelp={() => {
+              setIsHelpOpen((prev) => !prev);
+              setIsStudioOpen(false);
+            }}
+          />
 
-            <div style={{ position: 'relative' }}>
-              <Search
-                size={15}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--color-neutral-300)',
-                  pointerEvents: 'none',
-                }}
-              />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Search files or folders (/ or Ctrl+K)..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && firstSearchMatchId) {
-                    setFocusRequest((prev) => ({
-                      nodeId: firstSearchMatchId,
-                      seq: (prev?.seq || 0) + 1,
-                    }));
-                  }
-                }}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid var(--color-glass-border)',
-                  padding: '9px 70px 9px 34px',
-                  borderRadius: 'var(--radius-md)',
-                  color: 'var(--color-neutral-0)',
-                  outline: 'none',
-                  boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.5)',
-                  fontSize: '0.84rem',
-                }}
-              />
-              {searchQuery && (
-                <div
+          <SceneSettingsPanel
+            isOpen={isStudioOpen}
+            settings={sceneSettings}
+            pinnedCount={pinnedCount}
+            onChange={handleChangeSceneSettings}
+            onPinAllVisible={handlePinAllVisible}
+            onUnpinAll={handleUnpinAll}
+            onResetDefaults={() => {
+              handleChangeSceneSettings(DEFAULT_SCENE_SETTINGS);
+              showToast('Reset 3D Studio settings to defaults.', 'info');
+            }}
+            onClose={() => setIsStudioOpen(false)}
+          />
+
+          <ControlsHelpPopover isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
+
+          <NodeContextMenu
+            menu={contextMenu}
+            onClose={() => setContextMenu(null)}
+            onTogglePin={handleTogglePin}
+            onPinBranch={handlePinBranch}
+            onUnpinBranch={handleUnpinBranch}
+            onToggleCollapse={(node) => {
+              if (node.group === 1 && node.id !== 'ROOT') handleNodeClick(node);
+            }}
+            onInspectFile={(node) => {
+              if (node.group === 2) handleNodeClick(node);
+            }}
+            onFocusNode={(node) => revealAndFocusNode(node.id, false)}
+          />
+
+          {/* Left Info Panel (collapsible for unobstructed 3D architecture editing) */}
+          {isSidebarOpen ? (
+            <motion.div
+              initial={{ opacity: 0, x: -16 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.18 }}
+              className={`glass-panel panel-left ${selectedFile ? 'wide' : ''}`}
+            >
+              <div className="flex-between">
+                <h1 className="brand-title" style={{ fontSize: '1.15rem', marginBottom: 0 }}>
+                  RepoRewind
+                </h1>
+                <div className="flex-row" style={{ gap: '4px' }}>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: '32px', height: '32px' }}
+                    onClick={() => setIsSidebarOpen(false)}
+                    title="Collapse inspector panel for full 3D canvas"
+                    aria-label="Collapse inspector panel"
+                  >
+                    <PanelLeftClose size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: '32px', height: '32px' }}
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setIsAnalyzed(false);
+                    }}
+                    title="Select a different repository"
+                    aria-label="Select a different repository"
+                  >
+                    <FolderOpen size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ position: 'relative' }}>
+                <Search
+                  size={15}
                   style={{
                     position: 'absolute',
-                    right: '8px',
+                    left: '12px',
                     top: '50%',
                     transform: 'translateY(-50%)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
+                    color: 'var(--color-neutral-300)',
+                    pointerEvents: 'none',
                   }}
-                >
-                  {firstSearchMatchId && (
+                />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Search files (/ or Ctrl+K)..."
+                  value={searchQuery}
+                  onFocus={() => setIsSearchFocused(true)}
+                  onBlur={() => setIsSearchFocused(false)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsSearchFocused(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && firstSearchMatchId) {
+                      const firstItem = searchMatches[0];
+                      revealAndFocusNode(firstSearchMatchId, firstItem?.group === 2);
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid var(--color-glass-border)',
+                    padding: '9px 70px 9px 34px',
+                    borderRadius: 'var(--radius-md)',
+                    color: 'var(--color-neutral-0)',
+                    outline: 'none',
+                    boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.5)',
+                    fontSize: '0.84rem',
+                  }}
+                />
+                {searchQuery && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    {firstSearchMatchId && (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        style={{ width: '24px', height: '24px' }}
+                        title={`Focus first match (${matchCount} found)`}
+                        onClick={() => revealAndFocusNode(firstSearchMatchId, false)}
+                      >
+                        <Crosshair size={13} color="#00ffcc" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-icon"
                       style={{ width: '24px', height: '24px' }}
-                      title={`Focus first match (${matchCount} found)`}
-                      onClick={() =>
-                        setFocusRequest((prev) => ({
-                          nodeId: firstSearchMatchId,
-                          seq: (prev?.seq || 0) + 1,
-                        }))
-                      }
+                      title="Clear search"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setIsSearchFocused(false);
+                      }}
                     >
-                      <Crosshair size={13} color="#00ffcc" />
+                      <X size={13} />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    style={{ width: '24px', height: '24px' }}
-                    title="Clear search"
-                    onClick={() => setSearchQuery('')}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
-            </div>
+                  </div>
+                )}
+
+                {isSearchFocused && searchMatches.length > 0 && (
+                  <div className="search-dropdown" role="listbox" aria-label="Search matches">
+                    {searchMatches.map((match) => (
+                      <button
+                        key={match.id}
+                        type="button"
+                        className="search-result-btn"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          revealAndFocusNode(match.id, match.group === 2);
+                        }}
+                      >
+                        {match.group === 1 ? (
+                          <Folder size={13} color="#b200ff" style={{ flexShrink: 0 }} />
+                        ) : (
+                          <FileCode size={13} color="#00ffcc" style={{ flexShrink: 0 }} />
+                        )}
+                        <span
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            flex: 1,
+                          }}
+                          title={match.id}
+                        >
+                          {match.id}
+                        </span>
+                        {pinnedPositions[match.id] && (
+                          <Pin size={11} color="#ffc832" style={{ flexShrink: 0 }} />
+                        )}
+                      </button>
+                    ))}
+                    {matchCount > searchMatches.length && (
+                      <div
+                        className="text-xs text-muted"
+                        style={{ padding: '4px 8px', textAlign: 'right' }}
+                      >
+                        +{matchCount - searchMatches.length} more matching node(s)
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
             <div>
               {selectedFile ? (
@@ -1441,6 +1887,26 @@ const App = () => {
               )}
             </div>
           </motion.div>
+          ) : (
+            <button
+              type="button"
+              className="glass-panel btn"
+              onClick={() => setIsSidebarOpen(true)}
+              title="Open commit & file inspector"
+              style={{
+                position: 'absolute',
+                top: 'var(--space-3)',
+                left: 'var(--space-3)',
+                zIndex: 16,
+                padding: '8px 14px',
+                borderRadius: 'var(--radius-full)',
+                fontSize: '0.8rem',
+              }}
+            >
+              <PanelLeftOpen size={15} color="#00ffcc" />
+              <span>Inspector</span>
+            </button>
+          )}
 
           <TimelineBar
             commits={commits}

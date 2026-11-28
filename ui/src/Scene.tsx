@@ -8,7 +8,9 @@ import type {
   GraphNode,
   GraphNodeData,
   LabelMode,
+  NodePosition,
   RepoGraphData,
+  SceneSettings,
 } from './types';
 import { disposeThreeObject } from './utils/three';
 
@@ -17,19 +19,28 @@ interface FocusRequest {
   seq: number;
 }
 
+interface CameraAction {
+  type: 'fit' | 'zoomIn' | 'zoomOut';
+  seq: number;
+}
+
 interface SceneProps {
   data: RepoGraphData;
   repoKey: string;
   colorMode: ColorMode;
   labelMode: LabelMode;
+  sceneSettings: SceneSettings;
   commitPulse: boolean;
   pulseSeq: number;
   focusRequest: FocusRequest | null;
+  cameraAction: CameraAction | null;
   hasSearchQuery?: boolean;
   selectedFile?: string | null;
   hoveredNodeId?: string | null;
   onNodeClick?: (node: GraphNode) => void;
   onNodeHover?: (node: GraphNode | null) => void;
+  onNodeDragEnd?: (nodeId: string, pos: NodePosition, wasPinned: boolean) => void;
+  onNodeContextMenu?: (node: GraphNode, x: number, y: number) => void;
 }
 
 type SpotArchetype = 'root' | 'dir' | 'collapsed' | 'file' | 'active';
@@ -47,6 +58,49 @@ interface ControlsLike {
 }
 
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+
+// Crisp precision circular reticle drawn once and shared across all pinned nodes
+const createPinTexture = (): THREE.CanvasTexture => {
+  const size = 256;
+  const half = size / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.strokeStyle = 'rgba(255, 214, 102, 0.78)';
+  ctx.lineWidth = 4.5;
+  ctx.setLineDash([16, 14]);
+  ctx.beginPath();
+  ctx.arc(half, half, 86, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(255, 240, 180, 0.92)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(half + Math.cos(a) * 90, half + Math.sin(a) * 90);
+    ctx.lineTo(half + Math.cos(a) * 110, half + Math.sin(a) * 110);
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+};
+
+const sharedPinMaterial = new THREE.SpriteMaterial({
+  map: createPinTexture(),
+  color: 0xffffff,
+  transparent: true,
+  opacity: 0.74,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
 
 // Generate 256x256 procedural spot textures with thick bright cores and bold rings
 // so mipmapping at far camera distances stays vivid instead of fading into dust.
@@ -169,7 +223,6 @@ const createSpotTexture = (archetype: SpotArchetype): THREE.CanvasTexture => {
       ctx.stroke();
     }
   } else {
-    // High-contrast file star-dot with solid core + crisp ring so distant clusters stay luminous
     drawSoftAura(106, 0.48);
     drawCoreBead(32, 1);
 
@@ -396,21 +449,29 @@ export const Scene: React.FC<SceneProps> = ({
   repoKey,
   colorMode,
   labelMode,
+  sceneSettings,
   commitPulse,
   pulseSeq,
   focusRequest,
+  cameraAction,
   hasSearchQuery = false,
   selectedFile = null,
   hoveredNodeId = null,
   onNodeClick,
   onNodeHover,
+  onNodeDragEnd,
+  onNodeContextMenu,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fgRef = useRef<ForceGraphMethods<GraphNode, GraphLink> | undefined>(undefined);
   const hasZoomedRef = useRef(false);
+  const layoutReadyRef = useRef(false);
+  const lastHandledFocusSeqRef = useRef(0);
+  const lastHandledCameraSeqRef = useRef(0);
   const totalNodesRef = useRef(0);
   const colorModeRef = useRef<ColorMode>(colorMode);
   const labelModeRef = useRef<LabelMode>(labelMode);
+  const sceneSettingsRef = useRef<SceneSettings>(sceneSettings);
   const hasSearchQueryRef = useRef(hasSearchQuery);
   const selectedFileRef = useRef(selectedFile);
   const hoveredNodeIdRef = useRef(hoveredNodeId);
@@ -428,6 +489,7 @@ export const Scene: React.FC<SceneProps> = ({
   totalNodesRef.current = data?.nodes?.length || 0;
   colorModeRef.current = colorMode;
   labelModeRef.current = labelMode;
+  sceneSettingsRef.current = sceneSettings;
   hasSearchQueryRef.current = hasSearchQuery;
   selectedFileRef.current = selectedFile;
   hoveredNodeIdRef.current = hoveredNodeId;
@@ -462,19 +524,21 @@ export const Scene: React.FC<SceneProps> = ({
   // Only auto-fit camera when switching to a newly loaded repository
   useEffect(() => {
     hasZoomedRef.current = false;
+    layoutReadyRef.current = false;
   }, [repoKey]);
 
-  // Tune force physics so large repositories cluster into cohesive constellations instead of drifting into distant specks
+  // Apply live physics settings (Spread, Link Length, Freeze) safely
+  const { spread, linkDistance, freezePhysics, layoutMode } = sceneSettings;
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg) return;
 
     const chargeForce = fg.d3Force('charge') as unknown as ForceLike | undefined;
     if (chargeForce?.strength) {
-      chargeForce.strength(-34);
+      chargeForce.strength(freezePhysics ? 0 : -spread);
     }
     if (chargeForce?.distanceMax) {
-      chargeForce.distanceMax(220);
+      chargeForce.distanceMax(Math.max(120, spread * 6.4));
     }
 
     const linkForce = fg.d3Force('link') as unknown as ForceLike | undefined;
@@ -482,15 +546,25 @@ export const Scene: React.FC<SceneProps> = ({
       linkForce.distance((linkObj: unknown) => {
         const link = linkObj as GraphLink;
         const target = typeof link.target === 'object' ? link.target : null;
-        return target?.group === 1 ? 34 : 18;
+        return target?.group === 1 ? Math.round(linkDistance * 1.75) : linkDistance;
       });
     }
     if (linkForce?.strength) {
-      linkForce.strength(0.85);
+      linkForce.strength(freezePhysics ? 0 : 0.85);
     }
-  }, [repoKey]);
 
-  // Real-time distance-aware LOD: hides crowded micro-labels at macro distance and scales spots so far clusters stay luminous
+    if (freezePhysics) {
+      for (const n of dataRef.current?.nodes || []) {
+        n.vx = 0;
+        n.vy = 0;
+        n.vz = 0;
+      }
+    } else if (layoutReadyRef.current) {
+      fg.d3ReheatSimulation();
+    }
+  }, [repoKey, spread, linkDistance, freezePhysics, layoutMode]);
+
+  // Real-time distance-aware LOD: scales spots by nodeScale & camera distance and filters labels cleanly
   const applyDistanceLod = useCallback(() => {
     const fg = fgRef.current;
     const nodes = dataRef.current?.nodes;
@@ -505,6 +579,7 @@ export const Scene: React.FC<SceneProps> = ({
     const camDist = camPos.distanceTo(targetPos);
 
     const mode = labelModeRef.current;
+    const nodeScaleMult = sceneSettingsRef.current.nodeScale;
     const searchActive = hasSearchQueryRef.current;
     const activeSelected = selectedFileRef.current;
     const activeHovered = hoveredNodeIdRef.current;
@@ -522,17 +597,27 @@ export const Scene: React.FC<SceneProps> = ({
       const nz = node.z ?? 0;
       const nodeDist = Math.hypot(camPos.x - nx, camPos.y - ny, camPos.z - nz);
 
-      // Keep nodes visible from far away without letting them balloon up close
       const distBoost = clamp(Math.pow(nodeDist / 340, 0.56), 0.88, 3.3);
       const glow = group.getObjectByName('glow') as THREE.Sprite | undefined;
+      let targetSpotSize = 12;
       if (glow) {
-        const baseSize = Number(glow.userData.baseSize || 12);
-        glow.userData.lodSize = baseSize * distBoost;
+        const baseSize = Number(glow.userData.baseSize || 12) * nodeScaleMult;
+        targetSpotSize = baseSize * distBoost;
+        glow.userData.lodSize = targetSpotSize;
         if (!pulseStartMapRef.current.has(node.id)) {
-          const targetScale = baseSize * distBoost;
-          if (Math.abs(glow.scale.x - targetScale) > 0.05) {
-            glow.scale.set(targetScale, targetScale, 1);
+          if (Math.abs(glow.scale.x - targetSpotSize) > 0.05) {
+            glow.scale.set(targetSpotSize, targetSpotSize, 1);
           }
+        }
+      }
+
+      const pinRing = group.getObjectByName('pinRing') as THREE.Sprite | undefined;
+      if (pinRing) {
+        const isPinned = Boolean(node.isPinned);
+        pinRing.visible = isPinned;
+        if (isPinned) {
+          const pinSize = targetSpotSize * 1.06;
+          pinRing.scale.set(pinSize, pinSize, 1);
         }
       }
 
@@ -540,11 +625,11 @@ export const Scene: React.FC<SceneProps> = ({
       const hint = group.getObjectByName('hint') as THREE.Sprite | undefined;
       if (!label) continue;
 
-      const isPinned = node.id === activeHovered || node.id === activeSelected;
+      const isPinnedTarget = node.id === activeHovered || node.id === activeSelected;
       const isSearchMatch = searchActive && !node.isFaded;
 
       let showLabel = false;
-      if (isPinned) {
+      if (isPinnedTarget) {
         showLabel = true;
       } else if (mode === 'none') {
         showLabel = false;
@@ -556,7 +641,6 @@ export const Scene: React.FC<SceneProps> = ({
       } else if (mode === 'all') {
         showLabel = !searchActive || !node.isFaded;
       } else {
-        // 'auto' distance LOD
         if (node.id === 'ROOT') {
           showLabel = camDist < 1850;
         } else if (node.isCollapsed) {
@@ -580,7 +664,7 @@ export const Scene: React.FC<SceneProps> = ({
         const bx = Number(label.userData.baseScaleX || label.scale.x);
         const by = Number(label.userData.baseScaleY || label.scale.y);
         label.scale.set(bx * labelScaleMult, by * labelScaleMult, 1);
-        const glowRadius = Number(glow?.userData.lodSize || glow?.userData.baseSize || 12) / 2;
+        const glowRadius = targetSpotSize / 2;
         label.position.set(0, -(glowRadius + 2.6 * labelScaleMult), 0);
       }
 
@@ -598,7 +682,6 @@ export const Scene: React.FC<SceneProps> = ({
     });
   }, [applyDistanceLod]);
 
-  // Listen to OrbitControls camera movements for smooth distance LOD
   useEffect(() => {
     const fg = fgRef.current;
     const controls = fg?.controls() as ControlsLike | undefined;
@@ -638,6 +721,12 @@ export const Scene: React.FC<SceneProps> = ({
     glow.userData.lodSize = glowSize;
     group.add(glow);
 
+    const pinRing = new THREE.Sprite(sharedPinMaterial);
+    pinRing.name = 'pinRing';
+    pinRing.scale.set(glowSize * 1.18, glowSize * 1.18, 1);
+    pinRing.visible = Boolean(node.isPinned);
+    group.add(pinRing);
+
     const label = createLabelSprite({
       text: displayName,
       textHeight: isRoot ? 5.2 : isDir ? 3.8 : 2.9,
@@ -671,7 +760,7 @@ export const Scene: React.FC<SceneProps> = ({
     return group;
   }, []);
 
-  // Sync node visual materials/labels and re-evaluate distance LOD
+  // Sync node visual materials/labels/pins and re-evaluate distance LOD
   useEffect(() => {
     const nodes = data?.nodes;
     if (!nodes) return;
@@ -750,7 +839,16 @@ export const Scene: React.FC<SceneProps> = ({
     }
 
     scheduleDistanceLod();
-  }, [data, colorMode, labelMode, hasSearchQuery, selectedFile, hoveredNodeId, scheduleDistanceLod]);
+  }, [
+    data,
+    colorMode,
+    labelMode,
+    sceneSettings.nodeScale,
+    hasSearchQuery,
+    selectedFile,
+    hoveredNodeId,
+    scheduleDistanceLod,
+  ]);
 
   // Commit Pulse: emit link particles & animate brief glow bursts on changed files
   useEffect(() => {
@@ -820,14 +918,17 @@ export const Scene: React.FC<SceneProps> = ({
     };
   }, [pulseSeq, commitPulse, data]);
 
-  // Smooth camera fly-to selected or searched node
+  // Smooth camera fly-to selected or searched node (runs once per focus sequence)
   useEffect(() => {
     if (!focusRequest || !fgRef.current) return;
+    if (focusRequest.seq === lastHandledFocusSeqRef.current) return;
+
     const targetNode = data.nodes.find((n) => n.id === focusRequest.nodeId);
     if (!targetNode || targetNode.x == null || targetNode.y == null || targetNode.z == null) {
       return;
     }
 
+    lastHandledFocusSeqRef.current = focusRequest.seq;
     const { x, y, z } = targetNode;
     const dist = Math.hypot(x, y, z);
     const camPos =
@@ -841,6 +942,56 @@ export const Scene: React.FC<SceneProps> = ({
 
     fgRef.current.cameraPosition(camPos, { x, y, z }, 750);
   }, [focusRequest, data.nodes]);
+
+  // Camera toolbar actions (Fit, Zoom In, Zoom Out)
+  useEffect(() => {
+    if (!cameraAction || !fgRef.current) return;
+    if (cameraAction.seq === lastHandledCameraSeqRef.current) return;
+    lastHandledCameraSeqRef.current = cameraAction.seq;
+
+    const fg = fgRef.current;
+
+    if (cameraAction.type === 'fit') {
+      fg.zoomToFit(550, 28, () => true);
+      return;
+    }
+
+    const camera = fg.camera();
+    const controls = fg.controls() as ControlsLike | undefined;
+    if (!camera) return;
+
+    const target = controls?.target || new THREE.Vector3(0, 0, 0);
+    const offset = new THREE.Vector3().subVectors(camera.position, target);
+    const factor = cameraAction.type === 'zoomIn' ? 0.72 : 1.38;
+    const nextPos = new THREE.Vector3().copy(target).addScaledVector(offset, factor);
+    fg.cameraPosition(
+      { x: nextPos.x, y: nextPos.y, z: nextPos.z },
+      { x: target.x, y: target.y, z: target.z },
+      280
+    );
+  }, [cameraAction]);
+
+  const handleNodeDragEndInternal = useCallback(
+    (node: GraphNode) => {
+      if (node.x == null || node.y == null || node.z == null) return;
+      const shouldPin = sceneSettingsRef.current.pinOnDrag || Boolean(node.isPinned);
+      if (shouldPin) {
+        node.fx = node.x;
+        node.fy = node.y;
+        node.fz = node.z;
+        onNodeDragEnd?.(node.id, { x: node.x, y: node.y, z: node.z }, true);
+      }
+    },
+    [onNodeDragEnd]
+  );
+
+  const handleNodeRightClickInternal = useCallback(
+    (node: GraphNode, event: MouseEvent) => {
+      event.preventDefault();
+      onNodeContextMenu?.(node, event.clientX, event.clientY);
+    },
+    [onNodeContextMenu]
+  );
 
   const getLinkColor = useCallback((link: GraphLink) => {
     const target = typeof link.target === 'object' ? link.target : null;
@@ -874,7 +1025,13 @@ export const Scene: React.FC<SceneProps> = ({
     return 'rgba(178, 0, 255, 0.8)';
   }, []);
 
+  const handleEngineTick = useCallback(() => {
+    layoutReadyRef.current = true;
+    scheduleDistanceLod();
+  }, [scheduleDistanceLod]);
+
   const handleEngineStop = useCallback(() => {
+    layoutReadyRef.current = true;
     if (fgRef.current && !hasZoomedRef.current) {
       hasZoomedRef.current = true;
       fgRef.current.zoomToFit(650, 28, () => true);
@@ -898,6 +1055,8 @@ export const Scene: React.FC<SceneProps> = ({
         width={viewport.width}
         height={viewport.height}
         showNavInfo={false}
+        dagMode={sceneSettings.layoutMode === 'free' ? undefined : sceneSettings.layoutMode}
+        dagLevelDistance={Math.round(sceneSettings.linkDistance * 2.8 + sceneSettings.spread * 0.8)}
         graphData={data}
         nodeLabel=""
         backgroundColor="rgba(0,0,0,0)"
@@ -907,7 +1066,7 @@ export const Scene: React.FC<SceneProps> = ({
         nodeThreeObject={createNodeObject}
         nodeThreeObjectExtend={false}
         linkWidth={getLinkWidth}
-        linkOpacity={0.58}
+        linkOpacity={sceneSettings.linkOpacity}
         linkColor={getLinkColor}
         linkDirectionalParticles={getLinkParticles}
         linkDirectionalParticleWidth={2.0}
@@ -915,8 +1074,10 @@ export const Scene: React.FC<SceneProps> = ({
         linkDirectionalParticleColor={getLinkParticleColor}
         onNodeClick={onNodeClick}
         onNodeHover={onNodeHover}
+        onNodeRightClick={handleNodeRightClickInternal}
+        onNodeDragEnd={handleNodeDragEndInternal}
         enableNodeDrag={true}
-        onEngineTick={scheduleDistanceLod}
+        onEngineTick={handleEngineTick}
         onEngineStop={handleEngineStop}
       />
     </div>

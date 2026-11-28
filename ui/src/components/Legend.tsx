@@ -37,10 +37,10 @@ export const Legend = ({
       <AnimatePresence>
         {showLegend && (
           <motion.div
-            initial={{ opacity: 0, x: 50 }}
+            initial={{ opacity: 0, x: 24 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 50 }}
-            transition={{ duration: 0.45 }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ duration: 0.18 }}
             className="glass-panel panel-legend"
           >
             <div className="flex-between">
@@ -105,6 +105,19 @@ export const Legend = ({
                 <div className="flex-row" style={{ gap: '8px' }}>
                   <Dot color="#4ade80" />
                   <span className="text-xs">Added / Modified / Renamed</span>
+                </div>
+                <div className="flex-row" style={{ gap: '8px' }}>
+                  <div
+                    style={{
+                      width: '10px',
+                      height: '10px',
+                      transform: 'rotate(45deg)',
+                      border: '1.5px solid #ffe082',
+                      flexShrink: 0,
+                      marginLeft: '0.5px',
+                    }}
+                  />
+                  <span className="text-xs">Pinned node position</span>
                 </div>
               </div>
             ) : colorMode === 'languages' ? (

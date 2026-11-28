@@ -12,6 +12,7 @@ interface TopHudBarProps {
   onToggleCompare: () => void;
   isRecording: boolean;
   onToggleRecord: () => void;
+  layoutClass?: string;
 }
 
 const MODES: { id: ColorMode; label: string }[] = [
@@ -38,9 +39,10 @@ export const TopHudBar = ({
   onToggleCompare,
   isRecording,
   onToggleRecord,
+  layoutClass = '',
 }: TopHudBarProps) => {
   return (
-    <div className="glass-panel panel-top-hud">
+    <div className={`glass-panel panel-top-hud ${layoutClass}`.trim()}>
       <div className="flex-row" style={{ gap: '6px' }}>
         <Palette size={14} color="#00ffcc" />
         <div className="pill-group">

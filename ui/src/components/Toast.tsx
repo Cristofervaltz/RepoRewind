@@ -19,13 +19,15 @@ export const ToastContainer = ({ toasts, onDismiss }: ToastProps) => {
     <div
       style={{
         position: 'fixed',
-        bottom: '24px',
-        right: '24px',
+        top: '80px',
+        left: '50%',
+        transform: 'translateX(-50%)',
         zIndex: 10000,
         display: 'flex',
         flexDirection: 'column',
-        gap: '10px',
-        maxWidth: '380px',
+        alignItems: 'center',
+        gap: '8px',
+        maxWidth: '400px',
         pointerEvents: 'none',
       }}
     >
@@ -35,10 +37,10 @@ export const ToastContainer = ({ toasts, onDismiss }: ToastProps) => {
           return (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, y: 16, scale: 0.95 }}
+              initial={{ opacity: 0, y: -10, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.95 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: -8, scale: 0.96 }}
+              transition={{ duration: 0.16 }}
               className="glass-panel"
               style={{
                 pointerEvents: 'auto',

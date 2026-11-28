@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FileCode, Folder, MousePointerClick, User } from 'lucide-react';
+import { FileCode, Folder, MousePointerClick, Pin, User } from 'lucide-react';
 import type { GraphNode } from '../types';
 
 interface HoverTooltipProps {
@@ -35,18 +35,37 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
               gap: '8px',
             }}
           >
-            <div className="flex-row" style={{ gap: '8px' }}>
-              {hoverNode.group === 1 ? (
-                <Folder size={18} color="#b200ff" />
-              ) : (
-                <FileCode size={18} color="#00ffcc" />
+            <div className="flex-between" style={{ gap: '8px' }}>
+              <div className="flex-row" style={{ gap: '8px', minWidth: 0 }}>
+                {hoverNode.group === 1 ? (
+                  <Folder size={18} color="#b200ff" style={{ flexShrink: 0 }} />
+                ) : (
+                  <FileCode size={18} color="#00ffcc" style={{ flexShrink: 0 }} />
+                )}
+                <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                  {hoverNode.name}
+                  {hoverNode.isCollapsed && hoverNode.hiddenCount
+                    ? ` (${hoverNode.hiddenCount})`
+                    : ''}
+                </span>
+              </div>
+              {hoverNode.isPinned && (
+                <span
+                  className="badge"
+                  style={{
+                    padding: '2px 7px',
+                    color: '#ffe082',
+                    borderColor: 'rgba(255, 224, 130, 0.45)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Pin size={10} />
+                  Pinned
+                </span>
               )}
-              <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>
-                {hoverNode.name}
-                {hoverNode.isCollapsed && hoverNode.hiddenCount
-                  ? ` (${hoverNode.hiddenCount})`
-                  : ''}
-              </span>
             </div>
             <div
               className="text-xs"
@@ -152,12 +171,12 @@ export const HoverTooltip = ({ tooltipRef, hoverNode }: HoverTooltipProps) => {
               <MousePointerClick size={14} color="#00ffcc" style={{ flexShrink: 0 }} />
               <span className="text-xs" style={{ color: '#fff', fontWeight: 500 }}>
                 {hoverNode.id === 'ROOT'
-                  ? 'Repository root'
+                  ? 'Drag to pin • Right-click for menu'
                   : hoverNode.group === 1
                     ? hoverNode.isCollapsed
-                      ? `Click to expand (${hoverNode.hiddenCount || 0} hidden)`
-                      : 'Click to collapse folder'
-                    : 'Click to view file contents'}
+                      ? `Click to expand (${hoverNode.hiddenCount || 0} hidden) • Right-click menu`
+                      : 'Click to collapse • Drag to pin • Right-click menu'
+                    : 'Click to inspect • Drag to pin • Right-click menu'}
               </span>
             </div>
           </motion.div>

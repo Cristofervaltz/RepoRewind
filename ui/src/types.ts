@@ -51,6 +51,24 @@ export type ColorMode = 'structure' | 'languages' | 'hotspots' | 'authors';
 
 export type LabelMode = 'auto' | 'none' | 'all';
 
+export type LayoutMode = 'free' | 'td' | 'lr' | 'radialout';
+
+export interface SceneSettings {
+  layoutMode: LayoutMode;
+  pinOnDrag: boolean;
+  freezePhysics: boolean;
+  spread: number; // 15..85 (maps to charge strength & distanceMax)
+  linkDistance: number; // 10..65
+  nodeScale: number; // 0.6..1.8
+  linkOpacity: number; // 0.15..0.95
+}
+
+export interface NodePosition {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export type PlaybackSpeed = 0.5 | 1 | 2 | 5;
 
 export interface RecentRepo {
@@ -83,6 +101,7 @@ export interface GraphNodeData {
   group: 1 | 2;
   depth: number;
   isCollapsed?: boolean;
+  isPinned?: boolean;
   isFaded?: boolean;
   status?: string | null;
   hiddenCount?: number;

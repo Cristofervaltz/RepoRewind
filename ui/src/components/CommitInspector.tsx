@@ -355,7 +355,17 @@ export const CommitInspector = ({
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        <button className="btn btn-primary" onClick={onCheckout} disabled={isCheckingOut}>
+        <button
+          className="btn"
+          onClick={onCheckout}
+          disabled={isCheckingOut}
+          style={{
+            width: '100%',
+            borderColor: 'rgba(0, 255, 204, 0.35)',
+            color: 'var(--color-primary-500)',
+            background: 'rgba(0, 255, 204, 0.08)',
+          }}
+        >
           <History size={15} />
           Checkout This Commit
         </button>
