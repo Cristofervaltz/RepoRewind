@@ -23,6 +23,7 @@ import type {
   GitRef,
   GraphLink,
   GraphNode,
+  LabelMode,
   PlaybackSpeed,
   RecentRepo,
   RepoHistoryResponse,
@@ -135,6 +136,7 @@ const App = () => {
 
   // 3D visualization controls
   const [colorMode, setColorMode] = useState<ColorMode>('structure');
+  const [labelMode, setLabelMode] = useState<LabelMode>('auto');
   const [commitPulse, setCommitPulse] = useState(true);
   const [pulseSeq, setPulseSeq] = useState(0);
   const [focusRequest, setFocusRequest] = useState<{ nodeId: string; seq: number } | null>(null);
@@ -1213,6 +1215,7 @@ const App = () => {
               data={graphData}
               repoKey={repoKey}
               colorMode={compareState.enabled ? 'structure' : colorMode}
+              labelMode={labelMode}
               commitPulse={commitPulse}
               pulseSeq={pulseSeq}
               focusRequest={focusRequest}
@@ -1235,6 +1238,12 @@ const App = () => {
           <TopHudBar
             colorMode={colorMode}
             onChangeColorMode={setColorMode}
+            labelMode={labelMode}
+            onCycleLabelMode={() =>
+              setLabelMode((prev) =>
+                prev === 'auto' ? 'none' : prev === 'none' ? 'all' : 'auto'
+              )
+            }
             commitPulse={commitPulse}
             onTogglePulse={() => setCommitPulse((prev) => !prev)}
             compareEnabled={compareState.enabled}

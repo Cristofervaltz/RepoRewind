@@ -49,6 +49,8 @@ export interface ToastItem {
 
 export type ColorMode = 'structure' | 'languages' | 'hotspots' | 'authors';
 
+export type LabelMode = 'auto' | 'none' | 'all';
+
 export type PlaybackSpeed = 0.5 | 1 | 2 | 5;
 
 export interface RecentRepo {

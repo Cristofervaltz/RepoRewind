@@ -1,9 +1,11 @@
-import { Activity, GitCompare, Palette, Video, Square } from 'lucide-react';
-import type { ColorMode } from '../types';
+import { Activity, GitCompare, Palette, Square, Tags, Video } from 'lucide-react';
+import type { ColorMode, LabelMode } from '../types';
 
 interface TopHudBarProps {
   colorMode: ColorMode;
   onChangeColorMode: (mode: ColorMode) => void;
+  labelMode: LabelMode;
+  onCycleLabelMode: () => void;
   commitPulse: boolean;
   onTogglePulse: () => void;
   compareEnabled: boolean;
@@ -19,9 +21,17 @@ const MODES: { id: ColorMode; label: string }[] = [
   { id: 'authors', label: 'Authors' },
 ];
 
+const LABEL_MODE_TITLES: Record<LabelMode, string> = {
+  auto: 'Labels: Auto (distance LOD)',
+  none: 'Labels: Hidden',
+  all: 'Labels: All',
+};
+
 export const TopHudBar = ({
   colorMode,
   onChangeColorMode,
+  labelMode,
+  onCycleLabelMode,
   commitPulse,
   onTogglePulse,
   compareEnabled,
@@ -49,9 +59,20 @@ export const TopHudBar = ({
 
       <button
         type="button"
+        className={`pill-btn ${labelMode !== 'none' ? 'active' : ''}`}
+        onClick={onCycleLabelMode}
+        title={`${LABEL_MODE_TITLES[labelMode]} (click to cycle)`}
+        style={{ border: '1px solid var(--color-glass-border)', padding: '5px 10px' }}
+      >
+        <Tags size={13} />
+        {labelMode === 'auto' ? 'Labels: Auto' : labelMode === 'none' ? 'Labels: Off' : 'Labels: All'}
+      </button>
+
+      <button
+        type="button"
         className={`pill-btn ${commitPulse ? 'active' : ''}`}
         onClick={onTogglePulse}
-        title="Pulse changed files & links when stepping commits"
+        title="Pulse changed files and links when stepping commits"
         style={{ border: '1px solid var(--color-glass-border)', padding: '5px 10px' }}
       >
         <Activity size={13} />
@@ -73,7 +94,7 @@ export const TopHudBar = ({
         type="button"
         className="pill-btn"
         onClick={onToggleRecord}
-        title={isRecording ? 'Stop WebM recording & download' : 'Record 3D canvas as WebM timelapse'}
+        title={isRecording ? 'Stop WebM recording and download' : 'Record 3D canvas as WebM timelapse'}
         style={{
           border: isRecording
             ? '1px solid rgba(248, 113, 113, 0.7)'

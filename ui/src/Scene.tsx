@@ -7,6 +7,7 @@ import type {
   GraphLinkData,
   GraphNode,
   GraphNodeData,
+  LabelMode,
   RepoGraphData,
 } from './types';
 import { disposeThreeObject } from './utils/three';
@@ -20,6 +21,7 @@ interface SceneProps {
   data: RepoGraphData;
   repoKey: string;
   colorMode: ColorMode;
+  labelMode: LabelMode;
   commitPulse: boolean;
   pulseSeq: number;
   focusRequest: FocusRequest | null;
@@ -32,7 +34,22 @@ interface SceneProps {
 
 type SpotArchetype = 'root' | 'dir' | 'collapsed' | 'file' | 'active';
 
-// Generate crisp 256x256 procedural spot textures per node archetype (tinted cleanly via SpriteMaterial.color)
+interface ForceLike {
+  strength?: (val: number | ((obj: unknown) => number)) => ForceLike;
+  distance?: (val: number | ((obj: unknown) => number)) => ForceLike;
+  distanceMax?: (val: number) => ForceLike;
+}
+
+interface ControlsLike {
+  target?: THREE.Vector3;
+  addEventListener?: (event: string, fn: () => void) => void;
+  removeEventListener?: (event: string, fn: () => void) => void;
+}
+
+const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+
+// Generate 256x256 procedural spot textures with thick bright cores and bold rings
+// so mipmapping at far camera distances stays vivid instead of fading into dust.
 const createSpotTexture = (archetype: SpotArchetype): THREE.CanvasTexture => {
   const size = 256;
   const half = size / 2;
@@ -44,8 +61,8 @@ const createSpotTexture = (archetype: SpotArchetype): THREE.CanvasTexture => {
   const drawSoftAura = (maxRadius: number, peakAlpha: number) => {
     const grad = ctx.createRadialGradient(half, half, 0, half, half, maxRadius);
     grad.addColorStop(0, `rgba(255, 255, 255, ${peakAlpha})`);
-    grad.addColorStop(0.32, `rgba(255, 255, 255, ${(peakAlpha * 0.42).toFixed(3)})`);
-    grad.addColorStop(0.68, `rgba(255, 255, 255, ${(peakAlpha * 0.1).toFixed(3)})`);
+    grad.addColorStop(0.38, `rgba(255, 255, 255, ${(peakAlpha * 0.56).toFixed(3)})`);
+    grad.addColorStop(0.72, `rgba(255, 255, 255, ${(peakAlpha * 0.16).toFixed(3)})`);
     grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -56,7 +73,7 @@ const createSpotTexture = (archetype: SpotArchetype): THREE.CanvasTexture => {
   const drawCoreBead = (radius: number, innerAlpha = 1) => {
     const coreGrad = ctx.createRadialGradient(half, half, 0, half, half, radius);
     coreGrad.addColorStop(0, `rgba(255, 255, 255, ${innerAlpha})`);
-    coreGrad.addColorStop(0.55, `rgba(255, 255, 255, ${(innerAlpha * 0.92).toFixed(3)})`);
+    coreGrad.addColorStop(0.62, `rgba(255, 255, 255, ${(innerAlpha * 0.96).toFixed(3)})`);
     coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
@@ -65,107 +82,101 @@ const createSpotTexture = (archetype: SpotArchetype): THREE.CanvasTexture => {
   };
 
   if (archetype === 'root') {
-    drawSoftAura(124, 0.48);
-    drawCoreBead(30, 1);
+    drawSoftAura(126, 0.68);
+    drawCoreBead(40, 1);
 
-    // Inner bright ring
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.lineWidth = 7.5;
     ctx.beginPath();
-    ctx.arc(half, half, 48, 0, Math.PI * 2);
+    ctx.arc(half, half, 56, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Segmented outer orbital ring
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([16, 12]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = 5.5;
+    ctx.setLineDash([18, 12]);
     ctx.beginPath();
-    ctx.arc(half, half, 82, 0, Math.PI * 2);
+    ctx.arc(half, half, 88, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Cardinal reticle ticks
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
       ctx.beginPath();
-      ctx.moveTo(half + Math.cos(a) * 90, half + Math.sin(a) * 90);
-      ctx.lineTo(half + Math.cos(a) * 108, half + Math.sin(a) * 108);
+      ctx.moveTo(half + Math.cos(a) * 96, half + Math.sin(a) * 96);
+      ctx.lineTo(half + Math.cos(a) * 116, half + Math.sin(a) * 116);
       ctx.stroke();
     }
   } else if (archetype === 'dir') {
-    drawSoftAura(110, 0.3);
-    drawCoreBead(22, 0.96);
+    drawSoftAura(118, 0.52);
+    drawCoreBead(32, 1);
 
-    // Hollow orbital ring with 4 subtle corner pips
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = 8.5;
+    ctx.beginPath();
+    ctx.arc(half, half, 58, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.arc(half + Math.cos(a) * 58, half + Math.sin(a) * 58, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (archetype === 'collapsed') {
+    drawSoftAura(122, 0.58);
+    drawCoreBead(34, 1);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.lineWidth = 8.5;
     ctx.beginPath();
     ctx.arc(half, half, 50, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 6.5;
     for (let i = 0; i < 4; i++) {
-      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      const start = Math.PI / 4 + (i * Math.PI) / 2 - 0.36;
       ctx.beginPath();
-      ctx.arc(half + Math.cos(a) * 50, half + Math.sin(a) * 50, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (archetype === 'collapsed') {
-    drawSoftAura(118, 0.36);
-    drawCoreBead(24, 1);
-
-    // Double packed concentric rings
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(half, half, 42, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
-    ctx.lineWidth = 4;
-    for (let i = 0; i < 4; i++) {
-      const start = Math.PI / 4 + (i * Math.PI) / 2 - 0.35;
-      ctx.beginPath();
-      ctx.arc(half, half, 66, start, start + 0.7);
+      ctx.arc(half, half, 76, start, start + 0.72);
       ctx.stroke();
     }
   } else if (archetype === 'active') {
-    drawSoftAura(118, 0.42);
-    drawCoreBead(24, 1);
+    drawSoftAura(122, 0.62);
+    drawCoreBead(34, 1);
 
-    // Precision target reticle arcs for modified/added/hotspot files
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
+    ctx.lineWidth = 8.5;
     ctx.lineCap = 'round';
     for (let i = 0; i < 4; i++) {
       const start = (i * Math.PI) / 2 + 0.24;
       const end = ((i + 1) * Math.PI) / 2 - 0.24;
       ctx.beginPath();
-      ctx.arc(half, half, 54, start, end);
+      ctx.arc(half, half, 62, start, end);
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 5;
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
       ctx.beginPath();
-      ctx.moveTo(half + Math.cos(a) * 64, half + Math.sin(a) * 64);
-      ctx.lineTo(half + Math.cos(a) * 80, half + Math.sin(a) * 80);
+      ctx.moveTo(half + Math.cos(a) * 72, half + Math.sin(a) * 72);
+      ctx.lineTo(half + Math.cos(a) * 90, half + Math.sin(a) * 90);
       ctx.stroke();
     }
   } else {
-    // Crisp star-dot file spot with restrained aura so clusters stay readable
-    drawSoftAura(92, 0.26);
-    drawCoreBead(20, 1);
+    // High-contrast file star-dot with solid core + crisp ring so distant clusters stay luminous
+    drawSoftAura(106, 0.48);
+    drawCoreBead(32, 1);
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
+    ctx.lineWidth = 6.5;
     ctx.beginPath();
-    ctx.arc(half, half, 34, 0, Math.PI * 2);
+    ctx.arc(half, half, 48, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -219,14 +230,13 @@ interface LabelOptions {
   leadingChevron?: boolean;
 }
 
-// Single-pass text sprite to avoid three-spritetext redrawing canvas 8x on creation and on every color change
 const createLabelSprite = ({
   text,
   textHeight,
   color,
   fontWeight = '400',
-  backgroundColor = 'rgba(6, 8, 14, 0.72)',
-  borderColor = 'rgba(255, 255, 255, 0.14)',
+  backgroundColor = 'rgba(6, 8, 14, 0.78)',
+  borderColor = 'rgba(255, 255, 255, 0.16)',
   paddingX = 12,
   paddingY = 6,
   borderRadius = 9,
@@ -305,6 +315,8 @@ const createLabelSprite = ({
   const worldHeight = textHeight * (height / fontSize);
   sprite.scale.set(worldHeight * (width / height), worldHeight, 1);
   sprite.userData.renderedText = safeText;
+  sprite.userData.baseScaleX = sprite.scale.x;
+  sprite.userData.baseScaleY = sprite.scale.y;
   return sprite;
 };
 
@@ -321,11 +333,11 @@ const resolveNodeVisual = (node: GraphNode, colorMode: ColorMode) => {
   if (isRoot) {
     archetype = 'root';
     colorHex = '#ffc832';
-    glowSize = 28;
+    glowSize = 26;
   } else if (isCollapsed) {
     archetype = 'collapsed';
     colorHex = '#ff6432';
-    glowSize = 21;
+    glowSize = 20;
   } else if (colorMode !== 'structure' && !isDir && node.customColor) {
     archetype = status ? 'active' : 'file';
     colorHex = node.customColor;
@@ -334,23 +346,23 @@ const resolveNodeVisual = (node: GraphNode, colorMode: ColorMode) => {
   } else if (status === 'A') {
     archetype = isDir ? 'dir' : 'active';
     colorHex = '#4ade80';
-    glowSize = isDir ? 20 : 15;
+    glowSize = isDir ? 19 : 15;
   } else if (status === 'M') {
     archetype = isDir ? 'dir' : 'active';
     colorHex = '#fbbf24';
-    glowSize = isDir ? 20 : 15;
+    glowSize = isDir ? 19 : 15;
   } else if (status === 'R') {
     archetype = isDir ? 'dir' : 'active';
     colorHex = '#60a5fa';
-    glowSize = isDir ? 20 : 15;
+    glowSize = isDir ? 19 : 15;
   } else if (status === 'D') {
     archetype = isDir ? 'dir' : 'active';
     colorHex = '#f87171';
-    glowSize = isDir ? 20 : 15;
+    glowSize = isDir ? 19 : 15;
   } else if (isDir) {
     archetype = 'dir';
-    colorHex = colorMode === 'structure' ? '#b200ff' : '#7c3aed';
-    glowSize = 18;
+    colorHex = colorMode === 'structure' ? '#b200ff' : '#8b5cf6';
+    glowSize = 17;
   }
 
   const displayName =
@@ -383,6 +395,7 @@ export const Scene: React.FC<SceneProps> = ({
   data,
   repoKey,
   colorMode,
+  labelMode,
   commitPulse,
   pulseSeq,
   focusRequest,
@@ -397,8 +410,15 @@ export const Scene: React.FC<SceneProps> = ({
   const hasZoomedRef = useRef(false);
   const totalNodesRef = useRef(0);
   const colorModeRef = useRef<ColorMode>(colorMode);
+  const labelModeRef = useRef<LabelMode>(labelMode);
+  const hasSearchQueryRef = useRef(hasSearchQuery);
+  const selectedFileRef = useRef(selectedFile);
+  const hoveredNodeIdRef = useRef(hoveredNodeId);
+  const dataRef = useRef(data);
+
   const pulseStartMapRef = useRef<Map<string, number>>(new Map());
   const pulseRafRef = useRef<number | null>(null);
+  const lodRafRef = useRef<number | null>(null);
 
   const [viewport, setViewport] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -407,6 +427,11 @@ export const Scene: React.FC<SceneProps> = ({
 
   totalNodesRef.current = data?.nodes?.length || 0;
   colorModeRef.current = colorMode;
+  labelModeRef.current = labelMode;
+  hasSearchQueryRef.current = hasSearchQuery;
+  selectedFileRef.current = selectedFile;
+  hoveredNodeIdRef.current = hoveredNodeId;
+  dataRef.current = data;
 
   // Keep WebGL renderer & camera aspect synced when maximizing or resizing the window
   useEffect(() => {
@@ -439,20 +464,156 @@ export const Scene: React.FC<SceneProps> = ({
     hasZoomedRef.current = false;
   }, [repoKey]);
 
-  const computeLabelVisible = useCallback(
-    (node: GraphNode, totalNodes: number) => {
-      if (totalNodes <= 120) return true;
-      if (node.id === 'ROOT' || node.isCollapsed || Boolean(node.status)) return true;
-      if (node.id === selectedFile || node.id === hoveredNodeId) return true;
-      if (hasSearchQuery && !node.isFaded) return true;
-      if (node.group === 1 && (node.depth ?? 1) <= 2) return true;
-      return false;
-    },
-    [hasSearchQuery, selectedFile, hoveredNodeId]
-  );
+  // Tune force physics so large repositories cluster into cohesive constellations instead of drifting into distant specks
+  useEffect(() => {
+    const fg = fgRef.current;
+    if (!fg) return;
 
-  const computeLabelVisibleRef = useRef(computeLabelVisible);
-  computeLabelVisibleRef.current = computeLabelVisible;
+    const chargeForce = fg.d3Force('charge') as unknown as ForceLike | undefined;
+    if (chargeForce?.strength) {
+      chargeForce.strength(-34);
+    }
+    if (chargeForce?.distanceMax) {
+      chargeForce.distanceMax(220);
+    }
+
+    const linkForce = fg.d3Force('link') as unknown as ForceLike | undefined;
+    if (linkForce?.distance) {
+      linkForce.distance((linkObj: unknown) => {
+        const link = linkObj as GraphLink;
+        const target = typeof link.target === 'object' ? link.target : null;
+        return target?.group === 1 ? 34 : 18;
+      });
+    }
+    if (linkForce?.strength) {
+      linkForce.strength(0.85);
+    }
+  }, [repoKey]);
+
+  // Real-time distance-aware LOD: hides crowded micro-labels at macro distance and scales spots so far clusters stay luminous
+  const applyDistanceLod = useCallback(() => {
+    const fg = fgRef.current;
+    const nodes = dataRef.current?.nodes;
+    if (!fg || !nodes || nodes.length === 0) return;
+
+    const camera = fg.camera();
+    const controls = fg.controls() as ControlsLike | undefined;
+    if (!camera) return;
+
+    const camPos = camera.position;
+    const targetPos = controls?.target || new THREE.Vector3(0, 0, 0);
+    const camDist = camPos.distanceTo(targetPos);
+
+    const mode = labelModeRef.current;
+    const searchActive = hasSearchQueryRef.current;
+    const activeSelected = selectedFileRef.current;
+    const activeHovered = hoveredNodeIdRef.current;
+    const totalNodes = nodes.length;
+
+    let searchLabelsShown = 0;
+
+    for (let i = 0; i < totalNodes; i++) {
+      const node = nodes[i];
+      const group = node.__threeObj as THREE.Group | undefined;
+      if (!group) continue;
+
+      const nx = node.x ?? 0;
+      const ny = node.y ?? 0;
+      const nz = node.z ?? 0;
+      const nodeDist = Math.hypot(camPos.x - nx, camPos.y - ny, camPos.z - nz);
+
+      // Keep nodes visible from far away without letting them balloon up close
+      const distBoost = clamp(Math.pow(nodeDist / 340, 0.56), 0.88, 3.3);
+      const glow = group.getObjectByName('glow') as THREE.Sprite | undefined;
+      if (glow) {
+        const baseSize = Number(glow.userData.baseSize || 12);
+        glow.userData.lodSize = baseSize * distBoost;
+        if (!pulseStartMapRef.current.has(node.id)) {
+          const targetScale = baseSize * distBoost;
+          if (Math.abs(glow.scale.x - targetScale) > 0.05) {
+            glow.scale.set(targetScale, targetScale, 1);
+          }
+        }
+      }
+
+      const label = group.getObjectByName('label') as THREE.Sprite | undefined;
+      const hint = group.getObjectByName('hint') as THREE.Sprite | undefined;
+      if (!label) continue;
+
+      const isPinned = node.id === activeHovered || node.id === activeSelected;
+      const isSearchMatch = searchActive && !node.isFaded;
+
+      let showLabel = false;
+      if (isPinned) {
+        showLabel = true;
+      } else if (mode === 'none') {
+        showLabel = false;
+      } else if (isSearchMatch) {
+        if (searchLabelsShown < 24 || nodeDist < 500) {
+          showLabel = true;
+          searchLabelsShown++;
+        }
+      } else if (mode === 'all') {
+        showLabel = !searchActive || !node.isFaded;
+      } else {
+        // 'auto' distance LOD
+        if (node.id === 'ROOT') {
+          showLabel = camDist < 1850;
+        } else if (node.isCollapsed) {
+          showLabel = nodeDist < 620;
+        } else if (totalNodes <= 60) {
+          showLabel = nodeDist < 580;
+        } else if (node.status) {
+          showLabel = nodeDist < 390;
+        } else if (node.group === 1 && (node.depth ?? 1) <= 1) {
+          showLabel = nodeDist < 680;
+        } else if (node.group === 1 && (node.depth ?? 1) <= 2) {
+          showLabel = nodeDist < 380;
+        } else {
+          showLabel = nodeDist < 210;
+        }
+      }
+
+      label.visible = showLabel;
+      if (showLabel) {
+        const labelScaleMult = clamp(Math.pow(nodeDist / 360, 0.35), 0.9, 1.85);
+        const bx = Number(label.userData.baseScaleX || label.scale.x);
+        const by = Number(label.userData.baseScaleY || label.scale.y);
+        label.scale.set(bx * labelScaleMult, by * labelScaleMult, 1);
+        const glowRadius = Number(glow?.userData.lodSize || glow?.userData.baseSize || 12) / 2;
+        label.position.set(0, -(glowRadius + 2.6 * labelScaleMult), 0);
+      }
+
+      if (hint) {
+        hint.visible = showLabel && mode !== 'none' && nodeDist < 380;
+      }
+    }
+  }, []);
+
+  const scheduleDistanceLod = useCallback(() => {
+    if (lodRafRef.current !== null) return;
+    lodRafRef.current = requestAnimationFrame(() => {
+      lodRafRef.current = null;
+      applyDistanceLod();
+    });
+  }, [applyDistanceLod]);
+
+  // Listen to OrbitControls camera movements for smooth distance LOD
+  useEffect(() => {
+    const fg = fgRef.current;
+    const controls = fg?.controls() as ControlsLike | undefined;
+    if (!controls?.addEventListener) return;
+
+    const onControlChange = () => scheduleDistanceLod();
+    controls.addEventListener('change', onControlChange);
+    return () => {
+      controls.removeEventListener?.('change', onControlChange);
+      if (lodRafRef.current !== null) {
+        cancelAnimationFrame(lodRafRef.current);
+        lodRafRef.current = null;
+      }
+    };
+  }, [scheduleDistanceLod]);
 
   const createNodeObject = useCallback((node: GraphNode) => {
     const {
@@ -474,6 +635,7 @@ export const Scene: React.FC<SceneProps> = ({
     glow.name = 'glow';
     glow.scale.set(glowSize, glowSize, 1);
     glow.userData.baseSize = glowSize;
+    glow.userData.lodSize = glowSize;
     group.add(glow);
 
     const label = createLabelSprite({
@@ -486,7 +648,7 @@ export const Scene: React.FC<SceneProps> = ({
     label.name = 'label';
     label.position.set(0, -(glowSize / 2 + 2.8), 0);
     label.material.opacity = isFaded ? 0.14 : 1.0;
-    label.visible = computeLabelVisibleRef.current(node, totalNodesRef.current);
+    label.visible = false;
     group.add(label);
 
     if (isCollapsed) {
@@ -502,13 +664,14 @@ export const Scene: React.FC<SceneProps> = ({
       });
       hint.name = 'hint';
       hint.position.set(0, -(glowSize / 2 + 6.4), 0);
+      hint.visible = false;
       group.add(hint);
     }
 
     return group;
   }, []);
 
-  // Sync visual state in place without recreating Three.js groups unnecessarily
+  // Sync node visual materials/labels and re-evaluate distance LOD
   useEffect(() => {
     const nodes = data?.nodes;
     if (!nodes) return;
@@ -538,9 +701,6 @@ export const Scene: React.FC<SceneProps> = ({
         const nextMat = getSpotMaterial(archetype, colorHex, isFaded);
         if (glow.material !== nextMat) glow.material = nextMat;
         glow.userData.baseSize = glowSize;
-        if (!pulseStartMapRef.current.has(node.id) && glow.scale.x !== glowSize) {
-          glow.scale.set(glowSize, glowSize, 1);
-        }
       }
 
       const oldLabel = group.getObjectByName('label') as THREE.Sprite | undefined;
@@ -558,13 +718,9 @@ export const Scene: React.FC<SceneProps> = ({
           nextLabel.name = 'label';
           nextLabel.position.set(0, -(glowSize / 2 + 2.8), 0);
           nextLabel.material.opacity = targetOpacity;
-          nextLabel.visible = computeLabelVisible(node, totalNodes);
           group.add(nextLabel);
-        } else {
-          if (oldLabel.material.opacity !== targetOpacity) {
-            oldLabel.material.opacity = targetOpacity;
-          }
-          oldLabel.visible = computeLabelVisible(node, totalNodes);
+        } else if (oldLabel.material.opacity !== targetOpacity) {
+          oldLabel.material.opacity = targetOpacity;
         }
       }
 
@@ -592,7 +748,9 @@ export const Scene: React.FC<SceneProps> = ({
         disposeThreeObject(hint);
       }
     }
-  }, [data, colorMode, computeLabelVisible]);
+
+    scheduleDistanceLod();
+  }, [data, colorMode, labelMode, hasSearchQuery, selectedFile, hoveredNodeId, scheduleDistanceLod]);
 
   // Commit Pulse: emit link particles & animate brief glow bursts on changed files
   useEffect(() => {
@@ -630,17 +788,17 @@ export const Scene: React.FC<SceneProps> = ({
 
         const group = node.__threeObj as THREE.Group | undefined;
         const glow = group?.getObjectByName('glow') as THREE.Sprite | undefined;
-        const baseSize = Number(glow?.userData.baseSize || 12);
+        const lodSize = Number(glow?.userData.lodSize || glow?.userData.baseSize || 12);
 
         const elapsed = frameTime - start;
         if (elapsed >= durationMs) {
           pulseStartMapRef.current.delete(node.id);
-          if (glow) glow.scale.set(baseSize, baseSize, 1);
+          if (glow) glow.scale.set(lodSize, lodSize, 1);
         } else {
           hasActive = true;
           const progress = elapsed / durationMs;
           const boost = Math.sin(progress * Math.PI) * (1 - progress * 0.4) * 0.85;
-          const s = baseSize * (1 + boost);
+          const s = lodSize * (1 + boost);
           if (glow) glow.scale.set(s, s, 1);
         }
       }
@@ -685,17 +843,21 @@ export const Scene: React.FC<SceneProps> = ({
   }, [focusRequest, data.nodes]);
 
   const getLinkColor = useCallback((link: GraphLink) => {
-    const targetStatus = typeof link.target === 'object' ? link.target?.status : null;
-    if (targetStatus === 'A') return 'rgba(74, 222, 128, 0.8)';
-    if (targetStatus === 'M') return 'rgba(251, 191, 36, 0.8)';
-    if (targetStatus === 'R') return 'rgba(96, 165, 250, 0.8)';
-    if (targetStatus === 'D') return 'rgba(248, 113, 113, 0.8)';
-    return 'rgba(0, 255, 204, 0.22)';
+    const target = typeof link.target === 'object' ? link.target : null;
+    const targetStatus = target?.status;
+    if (targetStatus === 'A') return 'rgba(74, 222, 128, 0.9)';
+    if (targetStatus === 'M') return 'rgba(251, 191, 36, 0.9)';
+    if (targetStatus === 'R') return 'rgba(96, 165, 250, 0.9)';
+    if (targetStatus === 'D') return 'rgba(248, 113, 113, 0.9)';
+    if (target?.group === 1) return 'rgba(176, 114, 255, 0.56)';
+    return 'rgba(56, 224, 210, 0.36)';
   }, []);
 
   const getLinkWidth = useCallback((link: GraphLink) => {
-    const targetStatus = typeof link.target === 'object' ? link.target?.status : null;
-    return targetStatus ? 1.8 : 0.9;
+    const target = typeof link.target === 'object' ? link.target : null;
+    if (target?.status) return 2.2;
+    if (target?.group === 1) return 1.5;
+    return 1.0;
   }, []);
 
   const getLinkParticles = useCallback((link: GraphLink) => {
@@ -709,15 +871,16 @@ export const Scene: React.FC<SceneProps> = ({
     if (targetStatus === 'M') return '#fbbf24';
     if (targetStatus === 'R') return '#60a5fa';
     if (targetStatus === 'D') return '#f87171';
-    return 'rgba(178, 0, 255, 0.7)';
+    return 'rgba(178, 0, 255, 0.8)';
   }, []);
 
   const handleEngineStop = useCallback(() => {
     if (fgRef.current && !hasZoomedRef.current) {
       hasZoomedRef.current = true;
-      fgRef.current.zoomToFit(800, 80, () => true);
+      fgRef.current.zoomToFit(650, 28, () => true);
     }
-  }, []);
+    scheduleDistanceLod();
+  }, [scheduleDistanceLod]);
 
   return (
     <div
@@ -738,21 +901,22 @@ export const Scene: React.FC<SceneProps> = ({
         graphData={data}
         nodeLabel=""
         backgroundColor="rgba(0,0,0,0)"
-        d3AlphaDecay={0.08}
-        d3VelocityDecay={0.55}
+        d3AlphaDecay={0.07}
+        d3VelocityDecay={0.5}
         cooldownTime={3500}
         nodeThreeObject={createNodeObject}
         nodeThreeObjectExtend={false}
         linkWidth={getLinkWidth}
-        linkOpacity={0.32}
+        linkOpacity={0.58}
         linkColor={getLinkColor}
         linkDirectionalParticles={getLinkParticles}
-        linkDirectionalParticleWidth={1.8}
+        linkDirectionalParticleWidth={2.0}
         linkDirectionalParticleSpeed={0.006}
         linkDirectionalParticleColor={getLinkParticleColor}
         onNodeClick={onNodeClick}
         onNodeHover={onNodeHover}
         enableNodeDrag={true}
+        onEngineTick={scheduleDistanceLod}
         onEngineStop={handleEngineStop}
       />
     </div>
