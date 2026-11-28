@@ -15,11 +15,29 @@ export interface Commit {
   changes: FileChange[];
 }
 
+export interface CheckoutState {
+  available: boolean;
+  isDetached: boolean;
+  currentBranch: string | null;
+  currentHash: string | null;
+  originalRef: string | null;
+  originalIsBranch: boolean;
+  isDirty: boolean;
+}
+
 export interface RepoHistoryResponse {
+  hasRepo?: boolean;
   repoName?: string;
   commits?: Commit[];
   baseFiles?: string[];
+  checkoutState?: CheckoutState;
   error?: string;
+}
+
+export interface ToastItem {
+  id: number;
+  type: 'info' | 'success' | 'error' | 'warning';
+  message: string;
 }
 
 export interface GraphNodeData {

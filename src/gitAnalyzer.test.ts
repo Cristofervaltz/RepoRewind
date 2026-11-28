@@ -1,44 +1,74 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { analyzeGitHistory } from './gitAnalyzer';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
-// Mock child_process for testing without a real git repo
-vi.mock('child_process', () => ({
-  execSync: vi.fn(() => Buffer.from(`COMMIT|abcdef2|Author|2023-01-02|Add features
-A\tsrc/index.ts
-M\tREADME.md
-COMMIT|abcdef1|Author|2023-01-01|Init
-A\tREADME.md`))
-}));
+const tempDirs: string[] = [];
 
-// Mock fs to simulate a valid repo
-vi.mock('fs', () => ({
-  default: {
-    existsSync: vi.fn(() => true)
+function createTempRepo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reporewind-test-'));
+  tempDirs.push(dir);
+
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe', windowsHide: true });
+
+  git('init');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test User');
+
+  fs.writeFileSync(path.join(dir, 'README.md'), '# Test\n');
+  git('add', 'README.md');
+  git('commit', '-m', 'Init');
+
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src/old.ts'), 'export const x = 1;\n');
+  git('add', 'src/old.ts');
+  git('commit', '-m', 'Add old file');
+
+  git('mv', 'src/old.ts', 'src/new.ts');
+  fs.appendFileSync(path.join(dir, 'README.md'), 'updated\n');
+  git('add', 'README.md');
+  git('commit', '-m', 'Rename file');
+
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-}));
+});
 
 describe('analyzeGitHistory', () => {
-  it('should parse git log output into Commit objects', async () => {
-    const history = await analyzeGitHistory('.');
-    
-    expect(history.repoName).toBeDefined();
-    expect(typeof history.repoName).toBe('string');
-    
-    // Commits are reversed (oldest first)
-    expect(history.commits.length).toBe(2);
-    
-    const firstCommit = history.commits[0];
-    expect(firstCommit.hash).toBe('abcdef1');
-    expect(firstCommit.message).toBe('Init');
-    expect(firstCommit.changes.length).toBe(1);
-    expect(firstCommit.changes[0].status).toBe('A');
-    expect(firstCommit.changes[0].path).toBe('README.md');
+  it('parses commits oldest-first and tracks rename oldPath', async () => {
+    const repoDir = createTempRepo();
+    const history = await analyzeGitHistory(repoDir);
 
-    const secondCommit = history.commits[1];
-    expect(secondCommit.hash).toBe('abcdef2');
-    expect(secondCommit.changes.length).toBe(2);
-    expect(secondCommit.changes[0].status).toBe('A');
-    expect(secondCommit.changes[0].path).toBe('src/index.ts');
+    expect(history.repoName).toBe(path.basename(repoDir));
+    expect(history.commits).toHaveLength(3);
+    expect(history.baseFiles).toEqual([]);
+
+    expect(history.commits[0].message).toBe('Init');
+    expect(history.commits[0].changes).toEqual([{ status: 'A', path: 'README.md' }]);
+
+    const renameCommit = history.commits[2];
+    expect(renameCommit.message).toBe('Rename file');
+    expect(renameCommit.changes).toContainEqual({
+      status: 'R',
+      oldPath: 'src/old.ts',
+      path: 'src/new.ts',
+    });
+  });
+
+  it('seeds baseFiles from parent tree when maxCommits truncates history', async () => {
+    const repoDir = createTempRepo();
+    const history = await analyzeGitHistory(repoDir, 2);
+
+    expect(history.commits).toHaveLength(2);
+    expect(history.commits[0].message).toBe('Add old file');
+    expect(history.baseFiles).toEqual(['README.md']);
   });
 });
