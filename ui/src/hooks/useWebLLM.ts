@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import { CreateMLCEngine, InitProgressReport, MLCEngine } from '@mlc-ai/web-llm';
+import type { Commit } from '../types';
 
 export function useWebLLM() {
   const [engine, setEngine] = useState<MLCEngine | null>(null);
@@ -33,7 +34,7 @@ export function useWebLLM() {
     }
   }, []);
 
-  const generateStory = useCallback(async (commits: any[], onUpdate: (text: string) => void) => {
+  const generateStory = useCallback(async (commits: Commit[], onUpdate: (text: string) => void) => {
     let activeEngine = engineRef.current;
     if (!activeEngine) {
       activeEngine = await initEngine();
@@ -54,7 +55,7 @@ ${commits.map(c => {
   let fileSummary = '';
   if (c.changes && c.changes.length > 0) {
     const changesCount = c.changes.length;
-    const sampleFiles = c.changes.slice(0, 10).map((change: any) => change.path).join(', ');
+    const sampleFiles = c.changes.slice(0, 10).map((change) => change.path).join(', ');
     fileSummary = ` (Modified ${changesCount} files, incl: ${sampleFiles}${changesCount > 10 ? '...' : ''})`;
   }
   return `- ${c.hash.substring(0, 7)}: ${c.message}${fileSummary}`;

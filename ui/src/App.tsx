@@ -1,8 +1,10 @@
-import { useState, useEffect, useMemo, useRef, Component, ErrorInfo, ReactNode, useDeferredValue } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, Component, ErrorInfo, ReactNode, useDeferredValue } from 'react';
 import { Scene } from './Scene';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Pause, FastForward, Rewind, X, Folder, FileCode, FolderOpen, ChevronRight, Github, Info } from 'lucide-react';
 import { useWebLLM } from './hooks/useWebLLM';
+import type { Commit, FileChange, GraphLink, GraphNode, RepoHistoryResponse } from './types';
+import { disposeThreeObject } from './utils/three';
 import './index.css';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean, errorMsg: string }> {
@@ -25,27 +27,31 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
 
   render() {
     if (this.state.hasError) {
-      return <div style={{ color: 'red', padding: '20px' }}>Something went wrong. Check client.log</div>;
+      return <div style={{ color: 'red', padding: '20px' }}>Something went wrong. Check reporewind-client.log</div>;
     }
     return this.props.children;
   }
 }
 
-interface FileChange {
-  status: string;
-  path: string;
-}
+const CHECKPOINT_STRIDE = 32;
 
-interface Commit {
-  hash: string;
-  author: string;
-  date: string;
-  message: string;
-  changes: FileChange[];
-}
+const applyCommitChanges = (active: Set<string>, changes: FileChange[]) => {
+  for (let i = 0; i < changes.length; i++) {
+    const change = changes[i];
+    if (change.status === 'D') {
+      active.delete(change.path);
+    } else if (change.status === 'R') {
+      if (change.oldPath) active.delete(change.oldPath);
+      active.add(change.path);
+    } else {
+      active.add(change.path);
+    }
+  }
+};
 
 const App = () => {
   const [commits, setCommits] = useState<Commit[]>([]);
+  const [baseFiles, setBaseFiles] = useState<string[]>([]);
   const [currentCommitIdx, setCurrentCommitIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [story, setStory] = useState('');
@@ -61,28 +67,46 @@ const App = () => {
   const [githubUrl, setGithubUrl] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [repoName, setRepoName] = useState('Repository');
+  const [repoKey, setRepoKey] = useState('initial');
   const [showLegend, setShowLegend] = useState(true);
 
   // New States for Tree Interaction
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
-  const [hoverNode, setHoverNode] = useState<any>(null);
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [hoverNode, setHoverNode] = useState<GraphNode | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const mousePosRef = useRef({ x: 0, y: 0 });
   
   // Search State
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // Persistent cache of node and link objects so react-force-graph-3d preserves physics state
-  const graphNodesCache = useRef(new Map<string, any>());
-  const graphLinksCache = useRef(new Map<string, any>());
+  const graphNodesCache = useRef(new Map<string, GraphNode>());
+  const graphLinksCache = useRef(new Map<string, GraphLink>());
 
   // UI Modal State
   const [checkoutConfirm, setCheckoutConfirm] = useState<{hash: string} | null>(null);
   const [checkoutResult, setCheckoutResult] = useState<string | null>(null);
 
-  // Track mouse globally for the tooltip
+  const positionTooltip = (clientX: number, clientY: number) => {
+    if (!tooltipRef.current) return;
+    const x = Math.max(12, Math.min(clientX + 20, window.innerWidth - 320));
+    const y = Math.max(12, Math.min(clientY + 20, window.innerHeight - 190));
+    tooltipRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  };
+
+  useEffect(() => {
+    if (hoverNode) {
+      positionTooltip(mousePosRef.current.x, mousePosRef.current.y);
+    }
+  }, [hoverNode]);
+
+  // Track mouse globally via ref/DOM transform so hovering doesn't re-render the whole React tree
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
-      setMousePos({ x: e.clientX, y: e.clientY });
+      mousePosRef.current.x = e.clientX;
+      mousePosRef.current.y = e.clientY;
+      positionTooltip(e.clientX, e.clientY);
     };
     window.addEventListener('mousemove', handleMouseMove);
     
@@ -110,29 +134,45 @@ const App = () => {
     };
   }, []);
 
-  const loadHistoryData = (data: any) => {
+  const resetGraphCaches = useCallback(() => {
+    graphNodesCache.current.forEach((node) => {
+      disposeThreeObject(node.__threeObj);
+    });
+    graphNodesCache.current.clear();
+    graphLinksCache.current.clear();
+    setCollapsedDirs(new Set());
+    setSelectedFile(null);
+    setHoverNode(null);
+    setStory('');
+    setSearchQuery('');
+  }, []);
+
+  const loadHistoryData = useCallback((data: RepoHistoryResponse) => {
     if (data.commits && data.commits.length > 0) {
+      resetGraphCaches();
       setCommits(data.commits);
+      setBaseFiles(Array.isArray(data.baseFiles) ? data.baseFiles : []);
       setCurrentCommitIdx(data.commits.length - 1);
       if (data.repoName) setRepoName(data.repoName);
+      setRepoKey(`${data.repoName || 'repo'}:${data.commits[0]?.hash || ''}:${Date.now()}`);
       setIsAnalyzed(true);
     } else {
       alert("No commits found or invalid repository");
     }
-  };
+  }, [resetGraphCaches]);
 
   useEffect(() => {
     // Only try to fetch initial history ONCE on mount.
     // Do NOT depend on isAnalyzed, otherwise clicking "close" will instantly re-fetch and re-open.
     fetch('/api/history')
       .then(res => res.json())
-      .then(data => {
+      .then((data: RepoHistoryResponse) => {
         if (!data.error && data.commits && data.commits.length > 0) {
           loadHistoryData(data);
         }
       })
       .catch(() => {}); // ignore, user will use landing page
-  }, []);
+  }, [loadHistoryData]);
 
   useEffect(() => {
     const eventSource = new EventSource('/api/watch');
@@ -140,11 +180,9 @@ const App = () => {
       // Only auto-update if we are currently looking at a repo
       if (isAnalyzed) {
         fetch('/api/history').then(res => res.json()).then(data => {
-          if (!data.error) {
-             if (data.commits && data.commits.length > 0) {
-                setCommits(data.commits);
-                // Don't change currentCommitIdx if they are playing, just update data
-             }
+          if (!data.error && data.commits && data.commits.length > 0) {
+            setCommits(data.commits);
+            setBaseFiles(Array.isArray(data.baseFiles) ? data.baseFiles : []);
           }
         });
       }
@@ -153,7 +191,7 @@ const App = () => {
   }, [isAnalyzed]);
 
   useEffect(() => {
-    let interval: any;
+    let interval: ReturnType<typeof setInterval> | undefined;
     if (isPlaying && currentCommitIdx < commits.length - 1) {
       interval = setInterval(() => {
         setCurrentCommitIdx(prev => Math.min(prev + 1, commits.length - 1));
@@ -218,40 +256,47 @@ const App = () => {
     setIsAnalyzing(false);
   };
 
-  const commitsFileStates = useMemo(() => {
+  // Store periodic checkpoints instead of N full Set snapshots to keep memory & GC light on large repos
+  const fileCheckpoints = useMemo(() => {
     if (commits.length === 0) return [];
-    const states: Set<string>[] = [];
-    const active = new Set<string>();
+    const checkpoints: Set<string>[] = [];
+    const active = new Set<string>(baseFiles);
+
     for (let i = 0; i < commits.length; i++) {
-      for (const change of commits[i].changes) {
-        if (change.status === 'D') active.delete(change.path);
-        else active.add(change.path);
+      applyCommitChanges(active, commits[i].changes);
+      if (i % CHECKPOINT_STRIDE === 0) {
+        checkpoints.push(new Set(active));
       }
-      // Store a snapshot of the current active files
-      states.push(new Set(active));
     }
-    return states;
-  }, [commits]);
+    return checkpoints;
+  }, [commits, baseFiles]);
 
   const deferredCommitIdx = useDeferredValue(currentCommitIdx); // fix lagov polzunka
 
   const graphData = useMemo(() => {
-    if (commits.length === 0 || commitsFileStates.length === 0) return { nodes: [], links: [] };
+    if (commits.length === 0 || fileCheckpoints.length === 0) return { nodes: [], links: [] };
 
-    // Get the precomputed state for the current commit in O(1) time
-    const activeFiles = commitsFileStates[deferredCommitIdx] || new Set<string>();
-    
-    const allNodesMap = new Map<string, any>();
-    const allLinks: any[] = [];
+    const clampedIdx = Math.max(0, Math.min(deferredCommitIdx, commits.length - 1));
+    const cpIdx = Math.floor(clampedIdx / CHECKPOINT_STRIDE);
+    const cpCommitIdx = cpIdx * CHECKPOINT_STRIDE;
+
+    const activeFiles = new Set<string>(fileCheckpoints[cpIdx] || []);
+    for (let i = cpCommitIdx + 1; i <= clampedIdx; i++) {
+      applyCommitChanges(activeFiles, commits[i].changes);
+    }
+
+    const allNodesMap = new Map<string, GraphNode>();
+    const allLinks: { source: string; target: string }[] = [];
     const parentMap = new Map<string, string>(); // child id -> parent id
 
-    allNodesMap.set('ROOT', { id: 'ROOT', name: repoName, group: 1 });
+    allNodesMap.set('ROOT', { id: 'ROOT', name: repoName, group: 1, depth: 0 });
 
     activeFiles.forEach(filepath => {
       const parts = filepath.split('/');
       let currentPath = '';
 
-      parts.forEach((part, index) => {
+      for (let index = 0; index < parts.length; index++) {
+        const part = parts[index];
         const isFile = index === parts.length - 1;
         const prevPath = currentPath || 'ROOT';
         currentPath = currentPath ? `${currentPath}/${part}` : part;
@@ -261,31 +306,37 @@ const App = () => {
             id: currentPath,
             name: part,
             group: isFile ? 2 : 1,
+            depth: index + 1,
           });
           allLinks.push({ source: prevPath, target: currentPath });
           parentMap.set(currentPath, prevPath);
         }
-      });
+      }
     });
 
-    const visibleNodes: any[] = [];
-    const visibleLinks: any[] = [];
-    
-    const isVisible = (nodeId: string) => {
-      if (nodeId === 'ROOT') return true;
-      if (collapsedDirs.has('ROOT')) return false;
-      let path = '';
-      const parts = nodeId.split('/');
-      for (let i = 0; i < parts.length - 1; i++) {
-        path = path ? `${path}/${parts[i]}` : parts[i];
-        if (collapsedDirs.has(path)) return false;
+    const visibleNodes: GraphNode[] = [];
+    const visibleLinks: GraphLink[] = [];
+    const visibilityMemo = new Map<string, boolean>();
+    visibilityMemo.set('ROOT', true);
+
+    const isVisible = (nodeId: string): boolean => {
+      const cached = visibilityMemo.get(nodeId);
+      if (cached !== undefined) return cached;
+
+      const parentId = parentMap.get(nodeId);
+      if (!parentId) {
+        visibilityMemo.set(nodeId, true);
+        return true;
       }
-      return true;
+
+      const visible = !collapsedDirs.has(parentId) && isVisible(parentId);
+      visibilityMemo.set(nodeId, visible);
+      return visible;
     };
 
     const matchedPaths = new Set<string>();
-    if (searchQuery) {
-      const lowerQuery = searchQuery.toLowerCase();
+    if (deferredSearchQuery) {
+      const lowerQuery = deferredSearchQuery.toLowerCase();
       allNodesMap.forEach((node, id) => {
         if (node.name.toLowerCase().includes(lowerQuery)) {
           let current = id;
@@ -298,13 +349,14 @@ const App = () => {
     }
 
     const isMatched = (nodeId: string): boolean => {
-      if (!searchQuery) return true;
+      if (!deferredSearchQuery) return true;
       return matchedPaths.has(nodeId);
     };
 
     const changeStatusMap = new Map<string, string>();
-    if (commits[deferredCommitIdx]) {
-      commits[deferredCommitIdx].changes.forEach(c => {
+    const targetCommit = commits[clampedIdx];
+    if (targetCommit) {
+      targetCommit.changes.forEach(c => {
         changeStatusMap.set(c.path, c.status);
       });
     }
@@ -324,7 +376,7 @@ const App = () => {
           // so they physically grow out from the parent instead of teleporting.
           const parentId = parentMap.get(id);
           const parentNode = parentId ? nodeCache.get(parentId) : null;
-          if (parentNode && parentNode.x != null) {
+          if (parentNode && parentNode.x != null && parentNode.y != null && parentNode.z != null) {
             graphNode.x = parentNode.x + (Math.random() - 0.5) * 8;
             graphNode.y = parentNode.y + (Math.random() - 0.5) * 8;
             graphNode.z = parentNode.z + (Math.random() - 0.5) * 8;
@@ -334,6 +386,7 @@ const App = () => {
 
         // Update properties that might have changed
         graphNode.name = node.name;
+        graphNode.depth = node.depth;
         graphNode.isCollapsed = collapsedDirs.has(id);
         graphNode.isFaded = !isMatched(id);
         graphNode.status = changeStatusMap.get(id) || null;
@@ -342,7 +395,8 @@ const App = () => {
       }
     });
 
-    allLinks.forEach(link => {
+    for (let i = 0; i < allLinks.length; i++) {
+      const link = allLinks[i];
       if (isVisible(link.source) && isVisible(link.target)) {
         const linkId = `${link.source}->${link.target}`;
         let graphLink = linkCache.get(linkId);
@@ -352,17 +406,18 @@ const App = () => {
         }
         visibleLinks.push(graphLink);
       }
-    });
+    }
 
     return { nodes: visibleNodes, links: visibleLinks };
-  }, [commits, deferredCommitIdx, collapsedDirs, repoName, searchQuery, commitsFileStates]);
+  }, [commits, deferredCommitIdx, collapsedDirs, repoName, deferredSearchQuery, fileCheckpoints]);
 
   const currentCommit = commits[currentCommitIdx];
 
-  const handleNodeClick = (node: any) => {
+  const handleNodeClick = (node: GraphNode) => {
     if (!currentCommit) return;
     
     if (node.group === 1) {
+      if (node.id === 'ROOT') return; // don't collapse the whole repo into one dot
       setCollapsedDirs(prev => {
         const next = new Set(prev);
         if (next.has(node.id)) next.delete(node.id);
@@ -373,16 +428,20 @@ const App = () => {
       setSelectedFile(node.id);
       setFileContent('Loading...');
       
+      const encodedHash = encodeURIComponent(currentCommit.hash);
+      const encodedPath = encodeURIComponent(node.id);
       // esli file menalsya tut - dergaem diff api chtob krasivo pokazat
-      const apiEndpoint = node.status ? `/api/diff?hash=${currentCommit.hash}&path=${node.id}` : `/api/file?hash=${currentCommit.hash}&path=${node.id}`;
+      const apiEndpoint = node.status
+        ? `/api/diff?hash=${encodedHash}&path=${encodedPath}`
+        : `/api/file?hash=${encodedHash}&path=${encodedPath}`;
       
       fetch(apiEndpoint)
         .then(res => res.json())
         .then(data => {
-          setFileContent(data.content || data.error);
-          setIsFileDiff(!!data.isDiff);
+          setFileContent(data.content || data.error || 'No content available.');
+          setIsFileDiff(Boolean(data.isDiff) && !data.isBinary);
         })
-        .catch(() => setFileContent('Failed to load file. chtoto otpalo.'));
+        .catch(() => setFileContent('Failed to load file.'));
     }
   };
 
@@ -494,7 +553,11 @@ const App = () => {
     <div className="app-container">
       <ErrorBoundary>
         <Scene 
-          data={graphData} 
+          data={graphData}
+          repoKey={repoKey}
+          hasSearchQuery={Boolean(deferredSearchQuery)}
+          selectedFile={selectedFile}
+          hoveredNodeId={hoverNode?.id || null}
           onNodeClick={handleNodeClick} 
           onNodeHover={setHoverNode}
         />
@@ -528,62 +591,71 @@ const App = () => {
       </ErrorBoundary>
       
       {/* Dynamic Hover Tooltip */}
-      <AnimatePresence>
-        {hoverNode && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={{ duration: 0.15 }}
-            className="hover-tooltip glass-panel"
-            style={{
-              position: 'absolute',
-              top: mousePos.y + 20,
-              left: mousePos.x + 20,
-              pointerEvents: 'none',
-              padding: '12px 16px',
-              zIndex: 100,
-              width: '300px',
-              gap: '8px'
-            }}
-          >
-            <div className="flex-row" style={{ gap: '8px' }}>
-              {hoverNode.group === 1 ? <Folder size={18} color="#b200ff" /> : <FileCode size={18} color="#00ffcc" />}
-              <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{hoverNode.name}</span>
-            </div>
-            <div className="text-xs" style={{ color: 'var(--color-neutral-300)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
-              {hoverNode.id === 'ROOT' ? '/' : hoverNode.id}
-            </div>
-            
-            {/* status file chtob bylo vidno chto menalos */}
-            {hoverNode.status && (
-              <div style={{
-                marginTop: '4px',
-                padding: '4px 8px',
-                borderRadius: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-                color: hoverNode.status === 'A' ? '#4ade80' : hoverNode.status === 'D' ? '#f87171' : hoverNode.status === 'M' ? '#fbbf24' : '#60a5fa',
-                backgroundColor: hoverNode.status === 'A' ? 'rgba(74,222,128,0.15)' : hoverNode.status === 'D' ? 'rgba(248,113,113,0.15)' : hoverNode.status === 'M' ? 'rgba(251,191,36,0.15)' : 'rgba(96,165,250,0.15)',
-                display: 'inline-block',
-                alignSelf: 'flex-start'
-              }}>
-                {hoverNode.status === 'A' ? '[+] Added' : hoverNode.status === 'D' ? '[-] Deleted' : hoverNode.status === 'M' ? '[*] Modified' : '[→] Renamed'}
+      <div
+        ref={tooltipRef}
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          pointerEvents: 'none',
+          zIndex: 100,
+          willChange: 'transform',
+        }}
+      >
+        <AnimatePresence>
+          {hoverNode && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              transition={{ duration: 0.15 }}
+              className="hover-tooltip glass-panel"
+              style={{
+                padding: '12px 16px',
+                width: '300px',
+                gap: '8px'
+              }}
+            >
+              <div className="flex-row" style={{ gap: '8px' }}>
+                {hoverNode.group === 1 ? <Folder size={18} color="#b200ff" /> : <FileCode size={18} color="#00ffcc" />}
+                <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{hoverNode.name}</span>
               </div>
-            )}
+              <div className="text-xs" style={{ color: 'var(--color-neutral-300)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>
+                {hoverNode.id === 'ROOT' ? '/' : hoverNode.id}
+              </div>
+              
+              {/* status file chtob bylo vidno chto menalos */}
+              {hoverNode.status && (
+                <div style={{
+                  marginTop: '4px',
+                  padding: '4px 8px',
+                  borderRadius: '4px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: hoverNode.status === 'A' ? '#4ade80' : hoverNode.status === 'D' ? '#f87171' : hoverNode.status === 'M' ? '#fbbf24' : '#60a5fa',
+                  backgroundColor: hoverNode.status === 'A' ? 'rgba(74,222,128,0.15)' : hoverNode.status === 'D' ? 'rgba(248,113,113,0.15)' : hoverNode.status === 'M' ? 'rgba(251,191,36,0.15)' : 'rgba(96,165,250,0.15)',
+                  display: 'inline-block',
+                  alignSelf: 'flex-start'
+                }}>
+                  {hoverNode.status === 'A' ? '[+] Added' : hoverNode.status === 'D' ? '[-] Deleted' : hoverNode.status === 'M' ? '[*] Modified' : '[→] Renamed'}
+                </div>
+              )}
 
-            <div style={{ marginTop: '4px', padding: '6px 10px', background: 'rgba(255,255,255,0.05)', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '14px' }}>🖱️</span>
-              <span className="text-xs" style={{ color: '#fff', fontWeight: 500 }}>
-                {hoverNode.group === 1
-                  ? (hoverNode.isCollapsed ? 'Click to expand folder' : 'Click to collapse folder')
-                  : 'Click to view file contents'
-                }
-              </span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <div style={{ marginTop: '4px', padding: '6px 10px', background: 'rgba(255,255,255,0.05)', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '14px' }}>🖱️</span>
+                <span className="text-xs" style={{ color: '#fff', fontWeight: 500 }}>
+                  {hoverNode.id === 'ROOT'
+                    ? 'Repository root'
+                    : hoverNode.group === 1
+                      ? (hoverNode.isCollapsed ? 'Click to expand folder' : 'Click to collapse folder')
+                      : 'Click to view file contents'
+                  }
+                </span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Legend */}
       <AnimatePresence>
