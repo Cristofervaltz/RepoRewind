@@ -31,11 +31,14 @@ if (process.platform === 'win32') {
 $ws = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('Desktop')
 $programs = [Environment]::GetFolderPath('Programs')
+$userDesktop = Join-Path $env:USERPROFILE 'Desktop'
 
-$targets = @(
-  (Join-Path $desktop 'RepoRewind.lnk'),
-  (Join-Path $programs 'RepoRewind.lnk')
-)
+$targets = [System.Collections.Generic.List[string]]::new()
+$targets.Add((Join-Path $desktop 'RepoRewind.lnk'))
+$targets.Add((Join-Path $programs 'RepoRewind.lnk'))
+if ((Test-Path $userDesktop) -and ($userDesktop -ne $desktop)) {
+  $targets.Add((Join-Path $userDesktop 'RepoRewind.lnk'))
+}
 
 foreach ($lnkPath in $targets) {
   $shortcut = $ws.CreateShortcut($lnkPath)
@@ -49,6 +52,17 @@ foreach ($lnkPath in $targets) {
   $shortcut.Save()
   Write-Output "Created shortcut: $lnkPath"
 }
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class RepoRewindShellNotify {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern void SHChangeNotify(int wEventId, uint uFlags, string dwItem1, string dwItem2);
+}
+"@
+[RepoRewindShellNotify]::SHChangeNotify(0x00001000, 0x0005, $desktop, $null)
+[RepoRewindShellNotify]::SHChangeNotify(0x08000000, 0x0000, $null, $null)
 `;
   const tmpPs = path.join(os.tmpdir(), `reporewind-shortcut-${process.pid}.ps1`);
   fs.writeFileSync(tmpPs, psScript, 'utf8');
